@@ -1,0 +1,12 @@
+# A mutant that survives goes here, one per line, with the reason it is equivalent behavior. Name
+# the file and the mutation as cargo-mutants prints it, past its `file:line:column: `:
+#   src/lib.rs: replace + with - in add # swapping the operand order is the same arithmetic
+# Such an entry holds while lines above the mutant change. When the same mutation survives more
+# than once in one function, one entry ending `(N mutants)` covers exactly N of them:
+#   src/lib.rs: replace | with ^ in Flags::bits (2 mutants) # the flags never share a bit
+# A line without a reason is refused, and a line naming a survivor that no longer exists is
+# refused too, so this list can only shrink by a diff that says why.
+
+src/lib.rs: replace % with + in Timestamp::from_unix # adding 2^32 before `as u32` truncates to the same low 32 bits as the remainder
+src/lib.rs: replace | with ^ in Timestamp::from_unix # seconds occupy the high half and ticks the low, so the operands share no bit
+src/lib.rs: replace | with ^ in Packet::to_bytes (2 mutants) # leap, version and mode sit in disjoint bits of the first octet, so the operands share no bit

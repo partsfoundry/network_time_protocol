@@ -1,0 +1,25 @@
+Falsifies `network_time_protocol::verification::decoding_any_wire_value_is_total`.
+
+The defect: `ticks_to_nanoseconds` loses its clamp. A fraction of `0xFFFF_FFFF` rounds up to exactly 1e9 ns, a
+sub-second field a `Duration` constructor would later refuse.
+
+Expected to fail: the harness's `assert!((nanos as u64) < NANOSECONDS_PER_SECOND)`.
+
+Region: 1 src/lib.rs ticks_to_nanoseconds sha256:8b3b78f06bfc834e2dcf6e003bddc28ec6d1f6b905df80e80a1197f76df95d2d
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -240,11 +240,7 @@
+ /// packets producing a nanosecond field of 1e9 for something downstream to trip over.
+ const fn ticks_to_nanoseconds(ticks: u32) -> u32 {
+     let n = ((ticks as u64 * NANOSECONDS_PER_SECOND) + (TICKS_PER_SECOND / 2)) / TICKS_PER_SECOND;
+-    if n >= NANOSECONDS_PER_SECOND {
+-        (NANOSECONDS_PER_SECOND - 1) as u32
+-    } else {
+-        n as u32
+-    }
++    n as u32
+ }
+ 
+ /// **The NTP short format**: 16 bits of seconds, 16 of fraction. Used for root delay and root
