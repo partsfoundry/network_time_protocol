@@ -1,8 +1,8 @@
-//! **The Network Time Protocol (NTP) version 4 (NTPv4) wire format** (`network_time_protocol`,
+//! **The Network Time Protocol (NTP) version 4 (`NTPv4`) wire format** (`network_time_protocol`,
 //! `RFC 5905`), as pure computation: no socket, clock, service or policy.
 //!
 //! The caller that owns the clock owns the offset and the authority to set it; these 48 bytes and
-//! the arithmetic over them are here. Unauthenticated NTPv4 only, with no Network Time Security
+//! the arithmetic over them are here. Unauthenticated `NTPv4` only, with no Network Time Security
 //! (NTS) of `RFC 8915` and no `RFC 5905` symmetric-key message authentication code (MAC): an
 //! off-path attacker must guess the 64-bit nonce [`Query::accept`] checks and an on-path one reads
 //! it, so a time from here is untrusted input the client may propose and never set.
@@ -27,7 +27,7 @@ pub const PORT: u16 = 123;
 /// the question we asked.
 pub const PACKET_BYTES: usize = 48;
 
-/// The version this crate speaks and requires in a reply. NTPv4 (`RFC 5905`). A server echoes the
+/// The version this crate speaks and requires in a reply. `NTPv4` (`RFC 5905`). A server echoes the
 /// version it was asked in, so a reply that is not 4 did not come from a server we spoke to.
 pub const VERSION: u8 = 4;
 

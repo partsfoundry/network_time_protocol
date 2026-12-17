@@ -32,7 +32,11 @@ fuzz_target!(|input: &[u8]| {
 
     if let Ok(sample) = query.accept(wire, destination) {
         assert!(sample.delay.ticks() >= 0, "a negative delay escaped accept");
-        assert_ne!(sample.response.transmit.bits(), 0, "a zero transmit escaped accept");
+        assert_ne!(
+            sample.response.transmit.bits(),
+            0,
+            "a zero transmit escaped accept"
+        );
         assert!(
             (1..=MAXIMUM_STRATUM).contains(&sample.response.stratum),
             "a stratum outside 1..=15 escaped accept"
