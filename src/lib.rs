@@ -1205,8 +1205,8 @@ mod tests {
         );
     }
 
-    /// An interval answers for its own sign and magnitude. `nanos()` was the only accessor any
-    /// test read, so `ticks` and `is_negative` could return constants.
+    /// An interval answers for its own sign and magnitude. `nanoseconds()` was the only accessor
+    /// any test read, so `ticks` and `is_negative` could return constants.
     #[test]
     fn an_interval_knows_its_sign_and_magnitude() {
         let earlier = Timestamp::from_unix(1_785_412_800, 0).unwrap();
