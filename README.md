@@ -122,6 +122,10 @@ arithmetic, the case against a nearest-era rule and the exact window.
 
 ## Building and testing
 
+Install Rust with [rustup](https://rustup.rs): run
+`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh` and open a new shell.
+The `+1.88`, `+nightly` and `rustup target add` commands below assume rustup.
+
 `cargo test` links test binaries, so it needs a C compiler and linker (`cc`); `cargo build` does
 not. On Ubuntu, install the `build-essential` package:
 
