@@ -122,6 +122,14 @@ arithmetic, the case against a nearest-era rule and the exact window.
 
 ## Building and testing
 
+`cargo test` links test binaries, so it needs a C compiler and linker (`cc`); `cargo build` does
+not. On Ubuntu, install the `build-essential` package:
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential
+```
+
 ```sh
 cargo build
 cargo test
