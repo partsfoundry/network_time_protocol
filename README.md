@@ -122,6 +122,14 @@ arithmetic, the case against a nearest-era rule and the exact window.
 
 ## Building and testing
 
+`cargo test` links test binaries, so it needs a C compiler and linker (`cc`); `cargo build` does
+not. On Ubuntu, install the `build-essential` package:
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential
+```
+
 ```sh
 cargo build
 cargo test
@@ -168,6 +176,19 @@ git checkout -- src
 Kani prints `VERIFICATION:- FAILED` and names the failing assertion. Restore the source before
 applying another patch. The patches carry `Region:` headers that tie each hunk to its source text,
 and the shared workflow checks them with the template's `falsify.py`.
+
+## Using it
+
+The project has not published this crate. Depend on it by git,
+pinned to a commit of this repository's `main` and never to a branch:
+
+```toml
+[dependencies]
+network_time_protocol = { git = "https://github.com/partsfoundry/network_time_protocol", rev = "<full commit hash>" }
+```
+
+Run `cargo doc --open` in a checkout of this repository to read the documentation. The project
+hosts no documentation site while the crate remains unpublished.
 
 ## BUGS
 
