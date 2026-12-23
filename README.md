@@ -111,14 +111,13 @@ falsification patch under `falsifications/` that turns it red at its own asserti
 - `the_interval_conversions_are_total`: every `i128` tick count converts to nanoseconds and
   microseconds without overflow and keeps its sign.
 
-The exhaustive nanosecond sweep in `every_nanosecond_survives_the_round_trip` runs the conversion
-on all 10^9 values in its domain and takes about 0.6 to 2 s optimized. It took 0.6 s on an M-series
+The exhaustive nanosecond sweep in `every_nanosecond_survives_the_round_trip` runs the conversion on
+all 10^9 values in its domain and takes about 0.6 to 2 s optimized. It took 0.6 s on an M-series
 laptop, 1.55 s under `cargo test --release` and 1.9 s under `cargo test` on an x86_64 host. Kani
 cannot finish that domain because the conversion composes two multiplications, so the bounded
-harness guards the low corner
-and the test covers every value. The manifest sets `[profile.test] opt-level = 2` to keep the sweep
-quick, and under Miri the test walks a prime stride with the edges included. The measurements and
-the solver timings are in `docs/what-is-proved.md`.
+harness guards the low corner and the test covers every value. The manifest sets
+`[profile.test] opt-level = 2` to keep the sweep quick, and under Miri the test walks a prime stride
+with the edges included. The measurements and the solver timings are in `docs/what-is-proved.md`.
 
 ## The 2036 problem
 

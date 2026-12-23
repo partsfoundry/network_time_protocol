@@ -25,8 +25,11 @@ and the code reads bytes from the network.
 
 The property is `ticks_to_nanoseconds(nanoseconds_to_ticks(n)) == n`. A tick is 2^-32 seconds,
 about 233 ps, so nanoseconds fit inside ticks only when both directions round to nearest. Truncate
-either direction and 1 ns becomes 4 ticks and then 0 ns. Kani is bad at this property because a
-bit-blasting model checker handles multiplication poorly and this composes two multiplications.
+either direction and 1 ns becomes 4 ticks and then 0 ns; the failure reaches across the whole
+domain, not only the low corner below 2^16: with both directions truncating, 65,535 of the first
+65,536 values and 65,536 of the last 65,536 values below 10^9 fail the round trip. Kani is bad at
+this property because a bit-blasting model checker handles multiplication poorly and this composes
+two multiplications.
 Measured on an M-series laptop with kissat:
 
 | bound on `n` | solver time |
@@ -45,7 +48,8 @@ of them takes about 0.6 s. The test `every_nanosecond_survives_the_round_trip` t
 of them, which is a complete verification and strictly stronger than a bounded solver result. The
 manifest sets `[profile.test] opt-level = 2` to keep that sweep quick, and under Miri the test
 walks a prime stride with the edges included. The bounded Kani harness stays as the regression
-guard on the low corner where the truncation bug lives.
+guard on the low corner, and the sweep covers the whole domain, where truncation fails the round
+trip as the counts above show.
 
 The general rule is worth keeping. A model checker is the tool for domains too big to enumerate,
 not a better tool for domains that are not. Check first whether you can try all of them.
