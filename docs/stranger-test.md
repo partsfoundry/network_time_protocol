@@ -20,8 +20,31 @@ What a run is:
    not against the stranger.
 4. Commit the agent's report unchanged as `docs/stranger-test-runs/YYYY-MM-DD.md`, record its date
    on the line below, and add a paragraph after that line that begins `Result of that run:`, states
-   the outcome in a sentence and links the report. Each finding becomes an issue, linked from that
-   paragraph. The report sits in its own folder because the prose gates read `docs/*.md`, and a
-   report kept unchanged is not written to pass them.
+   the outcome in a sentence and links the report. Each finding becomes an issue only when it
+   gives a wrong result, is a security matter or blocks other work, and otherwise goes on the
+   repository's cleanup issue, the one open issue titled `Cleanup: small findings` (open it if
+   there is none). Report a vulnerability privately, as `SECURITY.md` says, never in a public
+   issue; when the report describes one, record the date now, and commit and link the report only
+   after the release that fixes it. Link each public issue from that paragraph. The report sits in
+   its own folder because the prose gates read `docs/*.md` only, and the standalone vocabulary and
+   spelling checks skip `docs/stranger-test-runs/`; a report kept unchanged is not written to pass
+   them.
 
-Last run: none
+Last run: 2026-12-23
+
+Result of that run: the stranger built the crate, passed its tests, verified all nine Kani
+harnesses and turned all nine falsification patches red, after installing a C linker and the `time`
+package that the README does not name, and the minimum Rust version instructions failed as written.
+The report is [docs/stranger-test-runs/2026-12-23.md](stranger-test-runs/2026-12-23.md). Ten
+findings have their own issues:
+[#7](https://github.com/partsfoundry/network_time_protocol/issues/7),
+[#8](https://github.com/partsfoundry/network_time_protocol/issues/8),
+[#9](https://github.com/partsfoundry/network_time_protocol/issues/9),
+[#10](https://github.com/partsfoundry/network_time_protocol/issues/10),
+[#11](https://github.com/partsfoundry/network_time_protocol/issues/11),
+[#12](https://github.com/partsfoundry/network_time_protocol/issues/12),
+[#13](https://github.com/partsfoundry/network_time_protocol/issues/13),
+[#14](https://github.com/partsfoundry/network_time_protocol/issues/14),
+[#15](https://github.com/partsfoundry/network_time_protocol/issues/15) and
+[#16](https://github.com/partsfoundry/network_time_protocol/issues/16), and the small findings are on
+the cleanup issue [#6](https://github.com/partsfoundry/network_time_protocol/issues/6).
