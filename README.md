@@ -152,11 +152,12 @@ cargo build --lib --target riscv64imac-unknown-none-elf
 cargo build --lib --target x86_64-unknown-none
 ```
 
-The crate has no feature flags, and `cargo test` runs the host tests and the doctests. The crate
-package does not carry the `fuzz/` directory (`Cargo.toml` leaves it out), so fuzzing needs a
-clone of the repository. The directory holds a cargo-fuzz target that feeds arbitrary bytes and
-three arbitrary timestamps to `Query::accept` and checks the same coherence conditions as the
-Kani harness. Install `cargo-fuzz` and a nightly toolchain, then run it from the repository root:
+The crate has no feature flags, and `cargo test` runs the host tests and the doctests, including
+the example under `EXAMPLES` in this README. The crate package does not carry the `fuzz/`
+directory (`Cargo.toml` leaves it out), so fuzzing needs a clone of the repository. The directory
+holds a cargo-fuzz target that feeds arbitrary bytes and three arbitrary timestamps to
+`Query::accept` and checks the same coherence conditions as the Kani harness. Install `cargo-fuzz`
+and a nightly toolchain, then run it from the repository root:
 
 ```sh
 cargo install --locked cargo-fuzz

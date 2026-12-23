@@ -14,6 +14,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+/// Compiles and runs the README's Rust code blocks as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 /// The User Datagram Protocol (UDP) port NTP runs on. A client sends to and listens on this port;
 /// this crate never opens one.
 pub const PORT: u16 = 123;
