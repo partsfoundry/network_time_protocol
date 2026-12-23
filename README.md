@@ -158,7 +158,8 @@ cargo +nightly fuzz run network_time_protocol_accept
 Install Kani with `cargo install --locked kani-verifier --version 0.68.0`, then run `cargo kani
 setup`. The setup step downloads a model checker, so it needs network access. A full `cargo kani`
 run takes about 45 seconds and peaks at about 0.7 gigabytes of memory; measure it with
-`/usr/bin/time -v cargo kani`. Run one harness with its full path:
+`/usr/bin/time -v cargo kani`, from the `time` package. On Ubuntu, install that package with
+`sudo apt-get update && sudo apt-get install time`. Run one harness with its full path:
 
 ```sh
 cargo kani --harness verification::the_era_pivot_is_exact_over_the_window --exact
