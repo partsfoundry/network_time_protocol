@@ -122,6 +122,18 @@ arithmetic, the case against a nearest-era rule and the exact window.
 
 ## Building and testing
 
+Install Rust with [rustup](https://rustup.rs): run
+`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh` and open a new shell.
+The `+1.88`, `+nightly` and `rustup target add` commands below assume rustup.
+
+`cargo test` links test binaries, so it needs a C compiler and linker (`cc`); `cargo build` does
+not. On Ubuntu, install the `build-essential` package:
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential
+```
+
 ```sh
 cargo build
 cargo test
@@ -169,6 +181,19 @@ Kani prints `VERIFICATION:- FAILED` and names the failing assertion. Restore the
 applying another patch. The patches carry `Region:` headers that tie each hunk to its source text,
 and the shared workflow checks them with the template's `falsify.py`.
 
+## Using it
+
+The project has not published this crate. Depend on it by git,
+pinned to a commit of this repository's `main` and never to a branch:
+
+```toml
+[dependencies]
+network_time_protocol = { git = "https://github.com/partsfoundry/network_time_protocol", rev = "<full commit hash>" }
+```
+
+Run `cargo doc --open` in a checkout of this repository to read the documentation. The project
+hosts no documentation site while the crate remains unpublished.
+
 ## BUGS
 
 - No NTS and no symmetric-key MAC: an on-path attacker reads the nonce and forges a reply that
@@ -186,8 +211,17 @@ and the shared workflow checks them with the template's `falsify.py`.
 
 ## Minimum Rust version
 
-Rust 1.88. Check it with `rustup toolchain install 1.88 --profile minimal`, then `cargo +1.88
-test` and the three bare-metal builds with `+1.88`.
+Rust 1.88. To check it, install the toolchain and its bare-metal targets, then run the tests and
+the three bare-metal builds with `+1.88`:
+
+```sh
+rustup toolchain install 1.88 --profile minimal
+rustup target add --toolchain 1.88 aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
+cargo +1.88 test
+cargo +1.88 build --lib --target aarch64-unknown-none-softfloat
+cargo +1.88 build --lib --target riscv64imac-unknown-none-elf
+cargo +1.88 build --lib --target x86_64-unknown-none
+```
 
 ## License
 

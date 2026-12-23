@@ -6,7 +6,6 @@ rust-version = "1.88"
 description = "The NTPv4 wire format and client-side checks: no socket, no clock and no policy"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/network_time_protocol"
-documentation = "https://docs.rs/network_time_protocol"
 readme = "README.md"
 keywords = ["no-std", "ntp", "time", "sntp"]
 categories = ["no-std", "date-and-time", "network-programming", "parser-implementations"]
