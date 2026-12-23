@@ -169,6 +169,19 @@ Kani prints `VERIFICATION:- FAILED` and names the failing assertion. Restore the
 applying another patch. The patches carry `Region:` headers that tie each hunk to its source text,
 and the shared workflow checks them with the template's `falsify.py`.
 
+## Using it
+
+The project has not published this crate. Depend on it by git,
+pinned to a commit of this repository's `main` and never to a branch:
+
+```toml
+[dependencies]
+network_time_protocol = { git = "https://github.com/partsfoundry/network_time_protocol", rev = "<full commit hash>" }
+```
+
+Run `cargo doc --open` in a checkout of this repository to read the documentation. The project
+hosts no documentation site while the crate remains unpublished.
+
 ## BUGS
 
 - No NTS and no symmetric-key MAC: an on-path attacker reads the nonce and forges a reply that
