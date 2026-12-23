@@ -35,6 +35,13 @@ unsynchronized leap indicator. It also refuses a zero transmit timestamp, a root
 above `MAXIMUM_ROOT_DISTANCE`, a nonzero reference timestamp later than the transmit timestamp,
 and timestamps that disagree with causality. Each refusal is a `Reject` variant in that order.
 
+The crate owns no socket: the caller sends `Query::request` over the User Datagram Protocol (UDP)
+to port 123 (the `PORT` constant) and hands the reply, with its arrival time, to `Query::accept`.
+The caller draws the 64 random bits of each nonce from its own entropy source; the crate has no
+random number generator and takes the nonce as given. `Sample::offset` is how far the caller's
+clock is behind the server's, so the caller adds it to its own clock to agree with the server, and
+`Sample::delay` is the round-trip time less the server's turnaround.
+
 A `Query` serves one request. A reply to an earlier query fails the origin check because each query
 carries its own nonce. A caller that keeps one nonce across requests must refuse a repeated transmit
 timestamp itself, because the crate keeps no replay state. `RFC 5905` drops a packet whose transmit
@@ -105,8 +112,10 @@ falsification patch under `falsifications/` that turns it red at its own asserti
   microseconds without overflow and keeps its sign.
 
 The exhaustive nanosecond sweep in `every_nanosecond_survives_the_round_trip` runs the conversion
-on all 10^9 values in its domain and takes about 0.6 s optimized. Kani cannot finish that domain
-because the conversion composes two multiplications, so the bounded harness guards the low corner
+on all 10^9 values in its domain and takes about 0.6 to 2 s optimized. It took 0.6 s on an M-series
+laptop, 1.55 s under `cargo test --release` and 1.9 s under `cargo test` on an x86_64 host. Kani
+cannot finish that domain because the conversion composes two multiplications, so the bounded
+harness guards the low corner
 and the test covers every value. The manifest sets `[profile.test] opt-level = 2` to keep the sweep
 quick, and under Miri the test walks a prime stride with the edges included. The measurements and
 the solver timings are in `docs/what-is-proved.md`.
@@ -143,10 +152,11 @@ cargo build --lib --target riscv64imac-unknown-none-elf
 cargo build --lib --target x86_64-unknown-none
 ```
 
-The crate has no feature flags, and `cargo test` runs the host tests and the doctests. The
-`fuzz/` directory holds a cargo-fuzz target that feeds arbitrary bytes and three arbitrary
-timestamps to `Query::accept` and checks the same coherence conditions as the Kani harness. Install
-`cargo-fuzz` and a nightly toolchain, then run it from the repository root:
+The crate has no feature flags, and `cargo test` runs the host tests and the doctests. The crate
+package does not carry the `fuzz/` directory (`Cargo.toml` leaves it out), so fuzzing needs a
+clone of the repository. The directory holds a cargo-fuzz target that feeds arbitrary bytes and
+three arbitrary timestamps to `Query::accept` and checks the same coherence conditions as the
+Kani harness. Install `cargo-fuzz` and a nightly toolchain, then run it from the repository root:
 
 ```sh
 cargo install --locked cargo-fuzz
@@ -156,16 +166,17 @@ cargo +nightly fuzz run network_time_protocol_accept
 ### Running the proofs
 
 Install Kani with `cargo install --locked kani-verifier --version 0.68.0`, then run `cargo kani
-setup`. The setup step downloads a model checker, so it needs network access. A full `cargo kani`
-run takes about 45 seconds and peaks at about 0.7 gigabytes of memory; measure it with
+setup`. The setup step installs the `nightly-2026-08-21` toolchain through rustup and downloads a
+model checker, so it needs network access. A full `cargo kani` run takes about 45 seconds and
+peaks at about 0.7 gigabytes of memory; measure it with
 `/usr/bin/time -v cargo kani`. Run one harness with its full path:
 
 ```sh
 cargo kani --harness verification::the_era_pivot_is_exact_over_the_window --exact
 ```
 
-A passing run prints warnings about an unstable feature, unsupported constructs, `assume(false)`
-paths, unreachable code and future-compatibility lints. Read the final line instead:
+A passing run prints warnings about an unstable feature and unsupported constructs, and lines
+about `assume(false)` paths and unreachable code. Read the final line instead:
 `Complete - 9 successfully verified harnesses, 0 failures, 9 total.`
 
 Each patch under `falsifications/` weakens one property and turns its harness red. Apply one in a
@@ -177,9 +188,26 @@ cargo kani --harness verification::the_era_pivot_is_exact_over_the_window --exac
 git checkout -- src
 ```
 
-Kani prints `VERIFICATION:- FAILED` and names the failing assertion. Restore the source before
-applying another patch. The patches carry `Region:` headers that tie each hunk to its source text,
-and the shared workflow checks them with the template's `falsify.py`.
+A compatible checkout is one that still holds the lines the patch shows as context and as removed,
+in the same item of `src/lib.rs`. The patch's `Region:` line holds a digest of those lines. They may
+have moved, but a change to any of them makes the patch incompatible. Restore the source before
+applying another patch.
+
+Kani prints `VERIFICATION:- FAILED`, and how much it names depends on the assertion it reaches.
+Three patches print the failing assertion's text in `src/verification.rs`
+(`an_unmatched_origin_is_always_rejected`, `decoding_any_wire_value_is_total` and
+`the_interval_conversions_are_total`). `accepting_is_total_and_a_sample_is_coherent` prints the
+harness's lines in `src/verification.rs` with Kani's placeholder message (`This is a placeholder
+message; Kani doesn't support message formatted at runtime`). The other five
+(`the_era_pivot_is_exact_over_the_window`, `nanoseconds_survive_the_fixed_point`,
+`out_of_range_is_refused`, `parse_then_serialize_is_the_identity` and
+`a_consistent_exchange_is_accepted`) print only that placeholder message at a location inside
+`core`, with no `src/verification.rs` line among the failed checks, and the patch's
+`Expected to fail` line names the assertion. The patches carry `Region:` headers that tie each
+hunk to its source text. The `proofs` job checks
+them with `falsify.py`, which is in the helpers directory of
+[`partsfoundry/crate-workflows`](https://github.com/partsfoundry/crate-workflows) at the commit
+that `.github/workflows/proofs.yml` pins.
 
 ## Using it
 

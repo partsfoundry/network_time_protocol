@@ -11,7 +11,8 @@ keywords = ["no-std", "ntp", "time", "sntp"]
 categories = ["no-std", "date-and-time", "network-programming", "parser-implementations"]
 # What the package carries: the crate, its tests, the proofs' falsification patches, the README,
 # the docs, the changelog and the licenses, so that every path the README names is in it. The fuzz
-# target, the repository's workflows, hooks, process documents and lint settings stay out.
+# target (fuzzing needs a clone of the repository), the repository's workflows, hooks, process
+# documents and lint settings stay out.
 include = [
     "/src/**",
     "/docs/**",
