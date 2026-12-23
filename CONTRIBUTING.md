@@ -10,6 +10,71 @@ Outside contributions are welcome and are reviewed by what the diff does and wha
 Contributors may use any tools they like. Whether to say which is up to the author; the project
 neither requires nor forbids it.
 
+## The shared workflows
+
+The gate is the shared workflows in
+[`partsfoundry/crate-workflows`](https://github.com/partsfoundry/crate-workflows), called by the
+thin caller files under `.github/workflows/` and pinned there at the commit on each caller's
+`uses:` line. The caller jobs keep the required check names:
+
+- [`check`](https://github.com/partsfoundry/crate-workflows/blob/main/.github/workflows/check.yml)
+  runs `fmt`, `clippy`, `tests`, `miri build`, `coverage`, `standalone`, `supply-chain` and the
+  changed-line mutation jobs. `standalone` is the crate's own gate: rustdoc, the manifest and file
+  rules, the README and docs prose checks, typos, Markdown links and the name checks.
+  `supply-chain` checks the dependency policy (`cargo-deny` and `cargo-machete`), the pinned
+  actions in the caller workflows, CodeQL and the empty-diff rule.
+- [`proofs`](https://github.com/partsfoundry/crate-workflows/blob/main/.github/workflows/proofs.yml)
+  runs the Kani harnesses and replays every falsification patch.
+- [`hold`](https://github.com/partsfoundry/crate-workflows/blob/main/.github/workflows/hold.yml)
+  is the hold check: it keeps a pull request red while a hold label is on or a `Held on` line names
+  a target that has not merged.
+  [`label`](https://github.com/partsfoundry/crate-workflows/blob/main/.github/workflows/label.yml)
+  is the labeler: it adds `needs-architect` for a dependency new to the graph or a semver break
+  that the pull request introduces.
+- `weekly`, `mutation`, `fuzz`, `release`, `ruled`, `arm` and `stale-pull-requests` call the rest
+  of the template on their schedules and events.
+
+## Running the checks locally
+
+Check out `partsfoundry/crate-workflows` at the commit `.github/workflows/ci.yml` pins outside this
+repository (call its path `<crate-workflows>` below) and run from this repository's root. The steps
+each job runs are in the callers under `.github/workflows/` and in the template's workflow files.
+The commands a contributor normally needs are:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+RUSTDOCFLAGS='-D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags' cargo doc --no-deps
+python3 <crate-workflows>/helpers/standalone.py --manifest-dir . --allow-unpublished
+python3 <crate-workflows>/helpers/check_links.py $(git ls-files '*.md')
+sh <crate-workflows>/helpers/typos_gate.sh .
+cargo deny --config deny.toml --all-features check advisories bans licenses sources
+python3 <crate-workflows>/helpers/falsify.py --manifest-path Cargo.toml --check
+```
+
+`<crate-workflows>/helpers/standalone.py` runs the file, vocabulary and manifest checks, and the
+prose gates are separate helpers in `<crate-workflows>/helpers/` (`prose_caps.py`,
+`passive_voice.py`, `history_phrases.py`, `prose_acronyms.py`, `prose_figures.py`,
+`readme_test_counts.py`, `compared_crates.py`). The proofs need Kani: run `cargo kani` for all
+harnesses, `cargo kani --harness <path> --exact` for one, and
+`python3 <crate-workflows>/helpers/falsify.py --manifest-path Cargo.toml` to replay every
+falsification patch.
+
+## Hooks
+
+Enable the repository's git hooks once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+`.githooks/commit-msg` refuses every commit whose message has no `Co-Authored-By:` trailer, a
+person's commit included, because it cannot tell who wrote it. The hooks are for agents, whose
+commits carry that trailer; a person who does not want it leaves the hooks off.
+`.githooks/lane-owner`, run by `pre-commit`, `pre-merge-commit` and `pre-push`, compares the
+worktree's `lane.owner` setting with the owner on the first line of the branch's open pull request,
+and refuses when they differ. It does nothing in a worktree that has no `lane.owner` setting.
 
 ## What the gates will ask of a change
 
