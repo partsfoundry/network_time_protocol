@@ -186,8 +186,17 @@ and the shared workflow checks them with the template's `falsify.py`.
 
 ## Minimum Rust version
 
-Rust 1.88. Check it with `rustup toolchain install 1.88 --profile minimal`, then `cargo +1.88
-test` and the three bare-metal builds with `+1.88`.
+Rust 1.88. To check it, install the toolchain and its bare-metal targets, then run the tests and
+the three bare-metal builds with `+1.88`:
+
+```sh
+rustup toolchain install 1.88 --profile minimal
+rustup target add --toolchain 1.88 aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf x86_64-unknown-none
+cargo +1.88 test
+cargo +1.88 build --lib --target aarch64-unknown-none-softfloat
+cargo +1.88 build --lib --target riscv64imac-unknown-none-elf
+cargo +1.88 build --lib --target x86_64-unknown-none
+```
 
 ## License
 
