@@ -24,12 +24,13 @@ and the code reads bytes from the network.
 ## The nanosecond round trip is the exception
 
 The property is `ticks_to_nanoseconds(nanoseconds_to_ticks(n)) == n`. A tick is 2^-32 seconds,
-about 233 ps, so nanoseconds fit inside ticks only when both directions round to nearest. Truncate
-either direction and 1 ns becomes 4 ticks and then 0 ns; the failure reaches across the whole
-domain, not only the low corner below 2^16: with both directions truncating, 65,535 of the first
-65,536 values and 65,536 of the last 65,536 values below 10^9 fail the round trip. Kani is bad at
-this property because a bit-blasting model checker handles multiplication poorly and this composes
-two multiplications.
+about 233 ps, so rounding to nearest in both directions brings every nanosecond back. Truncating
+only the conversion to ticks still does, because the lost part of a tick is under half a nanosecond.
+Truncating the conversion back to nanoseconds does not: 1 ns becomes 4 ticks and then 0 ns. The
+failure reaches across the whole domain, not only the low corner below 2^16. With both directions
+truncating, 65,535 of the first 65,536 values and 65,536 of the last 65,536 values below 10^9 fail
+the round trip. Kani is bad at this property because a bit-blasting model checker handles
+multiplication poorly and this composes two multiplications.
 Measured on an M-series laptop with kissat:
 
 | bound on `n` | solver time |
