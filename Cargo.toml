@@ -6,16 +6,17 @@ rust-version = "1.88"
 description = "The NTPv4 wire format and client-side checks: no socket, no clock and no policy"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/network_time_protocol"
-documentation = "https://docs.rs/network_time_protocol"
 readme = "README.md"
 keywords = ["no-std", "ntp", "time", "sntp"]
 categories = ["no-std", "date-and-time", "network-programming", "parser-implementations"]
 # What the package carries: the crate, its tests, the proofs' falsification patches, the README,
-# the docs, the changelog and the licenses, so that every path the README names is in it. The fuzz
-# target, the repository's workflows, hooks, process documents and lint settings stay out.
+# the markdown documents directly under `docs/`, the changelog and the licenses. The fuzz target
+# (fuzzing needs a clone of the repository), the stranger run reports under
+# `docs/stranger-test-runs/`, the repository's workflows, hooks, process documents and lint
+# settings stay out.
 include = [
     "/src/**",
-    "/docs/**",
+    "/docs/*.md",
     "/falsifications/**",
     "/Cargo.toml",
     "/README.md",
@@ -23,7 +24,9 @@ include = [
     "/LICENSE-APACHE",
     "/LICENSE-MIT",
 ]
-publish = false     # `false` until the release that publishes; that release deletes the line
+# `false` until the release that publishes; that release deletes this line and rewrites the
+# README's `Using it` section, which says the crate is unpublished.
+publish = false
 
 # The NTPv4 wire format (RFC 5905): the 48-byte packet, the 1900-epoch fixed-point timestamp, the
 # offset/delay computation, and the response checks that are the whole of plain NTP's spoofing

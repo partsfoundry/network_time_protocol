@@ -35,8 +35,9 @@ Last run: 2026-12-23
 Result of that run: the stranger built the crate, passed its tests, verified all nine Kani
 harnesses and turned all nine falsification patches red, after installing a C linker and the `time`
 package that the README does not name, and the minimum Rust version instructions failed as written.
-The report is [docs/stranger-test-runs/2026-12-23.md](stranger-test-runs/2026-12-23.md). Ten
-findings have their own issues:
+The report is
+[docs/stranger-test-runs/2026-12-23.md](https://github.com/partsfoundry/network_time_protocol/blob/main/docs/stranger-test-runs/2026-12-23.md).
+Ten findings have their own issues:
 [#7](https://github.com/partsfoundry/network_time_protocol/issues/7),
 [#8](https://github.com/partsfoundry/network_time_protocol/issues/8),
 [#9](https://github.com/partsfoundry/network_time_protocol/issues/9),
