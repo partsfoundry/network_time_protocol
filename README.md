@@ -80,7 +80,7 @@ let sample = query.accept(&reply.to_bytes(), dest).unwrap();
 assert_eq!(sample.offset.nanoseconds() / 1_000_000, 2_000);
 assert_eq!(sample.delay.nanoseconds() / 1_000_000, 40);
 
-// A reply that echoes the nonce is ours even when the origin field carries the wrong value.
+// A reply whose origin does not match the nonce is rejected.
 let mut spoof = reply;
 spoof.origin = Timestamp::ZERO;
 assert!(query.accept(&spoof.to_bytes(), dest).is_err());
