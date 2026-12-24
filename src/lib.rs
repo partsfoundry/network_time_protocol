@@ -668,11 +668,11 @@ impl Query {
     /// Refuses, in this order: a length other than 48; a version other than 4 or a mode other than
     /// server; an origin that is not our nonce, checked before anything else is believed; a
     /// kiss-o'-death, a stratum above [`MAXIMUM_STRATUM`] or an unsynchronized leap indicator; a
-    /// zero transmit timestamp; timestamps against causality (T2 ≤ T3, T1 ≤ T4, a round trip no
-    /// shorter than the turnaround); a root distance of [`MAXIMUM_ROOT_DISTANCE`] or more; a
-    /// non-zero reference timestamp later than the transmit timestamp. Each is its [`Reject`]
-    /// variant. None authenticates: an on-path attacker sees the nonce. See the README for the
-    /// scope of unauthenticated NTP.
+    /// zero transmit timestamp; a root distance of [`MAXIMUM_ROOT_DISTANCE`] or more; a non-zero
+    /// reference timestamp later than the transmit timestamp; timestamps against causality (T2 ≤ T3,
+    /// T1 ≤ T4, a round trip no shorter than the turnaround). Each is its [`Reject`] variant. None
+    /// authenticates: an on-path attacker sees the nonce. See the README for the scope of
+    /// unauthenticated NTP.
     ///
     /// **A `Query` is for one request, and the replay test is the caller's.** `RFC 5905` drops a
     /// packet whose transmit timestamp equals the last one accepted; this crate keeps no state, so
