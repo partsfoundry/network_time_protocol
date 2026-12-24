@@ -39,7 +39,8 @@ thin caller files under `.github/workflows/` and pinned there at the commit on e
 Check out `partsfoundry/crate-workflows` at the commit `.github/workflows/ci.yml` pins outside this
 repository (call its path `<crate-workflows>` below) and run from this repository's root. The steps
 each job runs are in the callers under `.github/workflows/` and in the template's workflow files.
-The commands a contributor normally needs are:
+`typos_gate.sh` needs `typos`, and `cargo deny` needs `cargo-deny`; install both with
+`cargo install --locked typos-cli cargo-deny`. The commands a contributor normally needs are:
 
 ```sh
 cargo fmt --check
