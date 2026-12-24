@@ -155,13 +155,19 @@ The crate has no feature flags, and `cargo test` runs the host tests and the doc
 the example under `EXAMPLES` in this README. The crate package does not carry the `fuzz/`
 directory (`Cargo.toml` leaves it out), so fuzzing needs a clone of the repository. The directory
 holds a cargo-fuzz target that feeds arbitrary bytes and three arbitrary timestamps to
-`Query::accept` and checks the same coherence conditions as the Kani harness. Install `cargo-fuzz`
-and a nightly toolchain, then run it from the repository root:
+`Query::accept` and checks the same coherence conditions as the Kani harness. The target needs
+cargo-fuzz and a nightly toolchain. From the repository root:
 
 ```sh
+rustup toolchain install nightly --profile minimal
 cargo install --locked cargo-fuzz
-cargo +nightly fuzz run network_time_protocol_accept
+mkdir -p target/fuzz-work
+cargo +nightly fuzz run network_time_protocol_accept target/fuzz-work -- -max_total_time=300
 ```
+
+The scratch directory sits under `target/`, which git ignores, so the inputs the fuzzer finds do
+not land among the committed inputs. The run stops after five minutes, and a run that reaches the
+time limit with no crash is a pass. `fuzz/README.md` describes the target.
 
 ### Running the proofs
 
