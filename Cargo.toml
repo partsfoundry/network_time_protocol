@@ -12,7 +12,8 @@ categories = ["no-std", "date-and-time", "network-programming", "parser-implemen
 # What the package carries: the crate, its tests, the proofs' falsification patches, the README,
 # the markdown documents directly under `docs/`, the changelog and the licenses. The fuzz target
 # (fuzzing needs a clone of the repository), the stranger run reports under
-# `docs/stranger-test-runs/`, the repository's workflows, hooks and lint settings stay out.
+# `docs/stranger-test-runs/`, the repository's workflows, hooks, process documents and lint
+# settings stay out.
 include = [
     "/src/**",
     "/docs/*.md",
