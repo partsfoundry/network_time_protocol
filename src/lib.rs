@@ -60,7 +60,12 @@ pub const MINIMUM_UNIX_SECONDS: u64 = 0;
 /// One second past this the era pivot on [`Timestamp::to_unix`] would alias the value onto a date
 /// 136 years earlier, so [`Timestamp::from_unix`] refuses it rather than returning a wrong answer.
 /// `MINIMUM_UNIX_SECONDS..=MAXIMUM_UNIX_SECONDS` is exactly the range over which Unix → NTP → Unix
-/// is the identity, and that is the property Kani proves.
+/// is the identity. Kani proves the seconds field across the whole window at zero nanoseconds in
+/// the harness `the_era_pivot_is_exact_over_the_window`. The nanosecond half is covered by the
+/// tests `every_nanosecond_survives_the_round_trip` (all 10<sup>9</sup> values) and
+/// `the_pivot_has_edges_and_they_are_where_the_docs_say` (this last second at `999_999_999` ns). The
+/// halves compose because the seconds and the fraction occupy separate bits of the timestamp. See
+/// `docs/what-is-proved.md`.
 pub const MAXIMUM_UNIX_SECONDS: u64 = (TICKS_PER_SECOND - UNIX_EPOCH_DELTA_SECONDS) + (1 << 31) - 1;
 
 /// The highest stratum a synchronized server may claim (`RFC 5905` `MAXSTRAT`). 1 is a reference
@@ -225,7 +230,10 @@ impl Timestamp {
 /// in both directions loses one: 1 ns truncates to 4 ticks, and 4 ticks truncates back to 0 ns.
 /// Rounding to nearest in both directions keeps the error under half a tick each way, which is under
 /// an eighth of a nanosecond in total, so the value always lands back on the nanosecond it started
-/// on. Kani proves it for all 1e9 of them.
+/// on. Kani proves the round trip for every nanosecond below 2<sup>16</sup>
+/// (`nanoseconds_survive_the_fixed_point`), and the exhaustive test
+/// `every_nanosecond_survives_the_round_trip` runs all 10<sup>9</sup> values and covers the rest.
+/// `docs/what-is-proved.md` has the solver timings.
 const fn nanoseconds_to_ticks(nanoseconds: u32) -> u32 {
     let n = nanoseconds as u64;
     (((n * TICKS_PER_SECOND) + NANOSECONDS_PER_SECOND / 2) / NANOSECONDS_PER_SECOND) as u32
