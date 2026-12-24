@@ -145,20 +145,27 @@ cargo build --lib --target x86_64-unknown-none
 
 The crate has no feature flags, and `cargo test` runs the host tests and the doctests. The
 `fuzz/` directory holds a cargo-fuzz target that feeds arbitrary bytes and three arbitrary
-timestamps to `Query::accept` and checks the same coherence conditions as the Kani harness. Install
-`cargo-fuzz` and a nightly toolchain, then run it from the repository root:
+timestamps to `Query::accept` and checks the same coherence conditions as the Kani harness. The
+target needs cargo-fuzz and a nightly toolchain. From the repository root:
 
 ```sh
+rustup toolchain install nightly --profile minimal
 cargo install --locked cargo-fuzz
-cargo +nightly fuzz run network_time_protocol_accept
+mkdir -p target/fuzz-work
+cargo +nightly fuzz run network_time_protocol_accept target/fuzz-work -- -max_total_time=300
 ```
+
+The scratch directory sits under `target/`, which git ignores, so the inputs the fuzzer finds do
+not land among the committed inputs. The run stops after five minutes, and a run that reaches the
+time limit with no crash is a pass. `fuzz/README.md` describes the target.
 
 ### Running the proofs
 
 Install Kani with `cargo install --locked kani-verifier --version 0.68.0`, then run `cargo kani
 setup`. The setup step downloads a model checker, so it needs network access. A full `cargo kani`
 run takes about 45 seconds and peaks at about 0.7 gigabytes of memory; measure it with
-`/usr/bin/time -v cargo kani`. Run one harness with its full path:
+`/usr/bin/time -v cargo kani`, from the `time` package. On Ubuntu, install that package with
+`sudo apt-get update && sudo apt-get install time`. Run one harness with its full path:
 
 ```sh
 cargo kani --harness verification::the_era_pivot_is_exact_over_the_window --exact
