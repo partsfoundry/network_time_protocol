@@ -3,7 +3,7 @@ Falsifies `network_time_protocol::verification::out_of_range_is_refused`.
 The defect: `from_unix` compares `>` against one past the inclusive maximum, so `MAXIMUM_UNIX_SECONDS + 1` itself encodes, wrapping onto
 the start of the era-0 window.
 
-Expected to fail: the harness's `assert_eq!(encoded.is_some(), secs <= MAXIMUM_UNIX_SECONDS && ..)` at `secs == MAXIMUM_UNIX_SECONDS + 1`.
+Expected to fail: the harness's `assert_eq!(encoded.is_some(), seconds <= MAXIMUM_UNIX_SECONDS && ..)` at `seconds == MAXIMUM_UNIX_SECONDS + 1`.
 
 Region: 1 src/lib.rs Timestamp::from_unix sha256:c9e4886b1b07515826a4d24eb979ed067ebebe70c10b878b2f1475ec78fb777f
 

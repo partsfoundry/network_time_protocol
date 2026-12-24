@@ -14,6 +14,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+/// Compiles and runs the README's Rust code blocks as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 /// The User Datagram Protocol (UDP) port NTP runs on. A client sends to and listens on this port;
 /// this crate never opens one.
 pub const PORT: u16 = 123;
@@ -1036,9 +1041,72 @@ mod tests {
             let w = tweak(|w| w[0] = (w[0] & !0b111) | m);
             assert_eq!(query().accept(&w, T4), Err(Reject::Mode(m)));
         }
-        // A version that is not 4 did not come from a server answering our request.
-        let w = tweak(|w| w[0] = (w[0] & !0b111000) | (3 << 3));
-        assert_eq!(query().accept(&w, T4), Err(Reject::Version(3)));
+    }
+
+    /// Every 3-bit version other than 4 is refused, so an `accept` that took 5 to 7 fails here.
+    #[test]
+    fn every_version_other_than_4_is_refused() {
+        for version in 0u8..8 {
+            if version == VERSION {
+                continue;
+            }
+            let w = tweak(|w| w[0] = (w[0] & !0b111000) | (version << 3));
+            assert_eq!(query().accept(&w, T4), Err(Reject::Version(version)));
+        }
+    }
+
+    /// The refusal order the README gives for `Query::accept`, pinned by a reply that fails every
+    /// check it can at once (a stratum cannot be both 0 and above 15, and the length check has its
+    /// own reply) and then each check repaired in the documented order, so the error that comes
+    /// back is the earliest check in that order still failing.
+    #[test]
+    fn the_reply_checks_refuse_in_the_order_the_readme_names() {
+        // A wrong length is refused before any byte is read.
+        assert_eq!(query().accept(&reply()[..47], T4), Err(Reject::Length(47)));
+
+        let mut p = Packet::parse(&reply()).unwrap();
+        p.version = 5;
+        p.mode = mode::CLIENT;
+        p.leap = leap::UNSYNCHRONIZED;
+        p.stratum = 0;
+        p.reference_id = *b"RATE";
+        p.origin = Timestamp::from_bits(p.origin.bits() ^ 1);
+        p.root_delay = ShortFormat::from_bits(0);
+        p.root_dispersion = MAXIMUM_ROOT_DISTANCE;
+        p.reference = Timestamp::from_bits(2);
+        p.receive = Timestamp::from_bits(2);
+        p.transmit = Timestamp::ZERO;
+        let mut dest = Timestamp::from_bits(T1.bits().wrapping_sub(3 << 32));
+        let check = |p: &Packet, dest: Timestamp, want: Reject| {
+            assert_eq!(query().accept(&p.to_bytes(), dest), Err(want));
+        };
+
+        check(&p, dest, Reject::Version(5));
+        p.version = VERSION;
+        check(&p, dest, Reject::Mode(mode::CLIENT));
+        p.mode = mode::SERVER;
+        check(&p, dest, Reject::OriginMismatch);
+        p.origin = test_nonce();
+        check(&p, dest, Reject::KissOfDeath(*b"RATE"));
+        p.stratum = MAXIMUM_STRATUM + 1;
+        check(&p, dest, Reject::Stratum(MAXIMUM_STRATUM + 1));
+        p.stratum = 2;
+        check(&p, dest, Reject::Unsynchronized);
+        p.leap = leap::NONE;
+        check(&p, dest, Reject::TransmitZero);
+        p.transmit = Timestamp::from_bits(1);
+        check(&p, dest, Reject::RootDistance);
+        p.root_dispersion = ShortFormat::from_bits(0);
+        check(&p, dest, Reject::ReferenceAfterTransmit);
+        p.reference = Timestamp::ZERO;
+        check(&p, dest, Reject::ServerOrderReversed);
+        p.receive = Timestamp::from_bits(1);
+        p.transmit = Timestamp::from_bits(1 + (2 << 32));
+        check(&p, dest, Reject::ClientOrderReversed);
+        dest = T4;
+        check(&p, dest, Reject::NegativeDelay);
+        p.receive = p.transmit;
+        assert!(query().accept(&p.to_bytes(), dest).is_ok());
     }
 
     /// Stratum 0 with the kiss code in the reference id. A client that reads RATE as "try again"
@@ -1208,8 +1276,8 @@ mod tests {
         );
     }
 
-    /// An interval answers for its own sign and magnitude. `nanos()` was the only accessor any
-    /// test read, so `ticks` and `is_negative` could return constants.
+    /// An interval answers for its own sign and magnitude. `nanoseconds()` was the only accessor
+    /// any test read, so `ticks` and `is_negative` could return constants.
     #[test]
     fn an_interval_knows_its_sign_and_magnitude() {
         let earlier = Timestamp::from_unix(1_785_412_800, 0).unwrap();
