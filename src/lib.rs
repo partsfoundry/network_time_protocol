@@ -1341,16 +1341,16 @@ mod tests {
     /// Each refusal carries the value that caused it and says that value in its `Display` message.
     #[test]
     fn a_timestamp_error_keeps_the_refused_value_and_describes_it() {
-        let nanos = TimestampError::NanosecondsOutOfRange {
+        let nanoseconds = TimestampError::NanosecondsOutOfRange {
             nanoseconds: 1_000_000_001,
         };
         assert_eq!(
             Timestamp::from_unix(0, 1_000_000_001),
-            Err(nanos),
+            Err(nanoseconds),
             "the refused nanosecond comes back in the error"
         );
         assert_eq!(
-            nanos.to_string(),
+            nanoseconds.to_string(),
             "nanoseconds 1000000001 is 1000000000 or more"
         );
 
