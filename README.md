@@ -96,7 +96,7 @@ falsification patch under `falsifications/` that turns it red at its own asserti
 - `nanoseconds_survive_the_fixed_point`: every nanosecond below 2^16 survives the tick conversion.
 - `decoding_any_wire_value_is_total`: all 2^64 timestamp bit patterns decode without a panic, and
   the nanosecond stays under one second.
-- `out_of_range_is_refused`: `Timestamp::from_unix` returns `Some` exactly inside the window and
+- `out_of_range_is_refused`: `Timestamp::from_unix` returns `Ok` exactly inside the window and
   the valid sub-second range, and never aliases a value outside it.
 - `parse_then_serialize_is_the_identity`: all 2^384 48-byte packets parse and encode back to the
   same bytes.
