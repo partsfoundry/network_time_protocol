@@ -6,6 +6,8 @@ sentence beside it.
 ## 0.1.0-pre.1
 
 - First version.
+- `Timestamp::from_unix` now returns `Result<Timestamp, TimestampError>`; `TimestampError` names
+  the refused value and says whether the nanoseconds or the seconds were out of range.
 
 ## BUGS
 

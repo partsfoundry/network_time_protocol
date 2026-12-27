@@ -57,18 +57,26 @@ fn decoding_any_wire_value_is_total() {
 }
 
 /// Falsification: replayable `falsifications/verification.out_of_range_is_refused.patch`
-/// **Out of range is refused, never aliased.** For every `seconds`, `from_unix` returns `Some` if
-/// and only if the value is inside the window. This is the other half of the era decision: the
-/// encoder does not quietly wrap a 2105 timestamp onto 1969.
+/// **Out of range is refused, never aliased.** For every `seconds` and `nanoseconds`, `from_unix`
+/// returns `Ok` inside the window, `Err(TimestampError::NanosecondsOutOfRange { nanoseconds })`
+/// when `nanoseconds` is 1,000,000,000 or more, and
+/// `Err(TimestampError::SecondsOutOfRange { seconds })` above `MAXIMUM_UNIX_SECONDS`. This is the
+/// other half of the era decision: the encoder does not quietly wrap a 2105 timestamp onto 1969.
 #[kani::proof]
 fn out_of_range_is_refused() {
     let seconds: u64 = kani::any();
     let nanoseconds: u32 = kani::any();
     let encoded = Timestamp::from_unix(seconds, nanoseconds);
-    assert_eq!(
-        encoded.is_some(),
-        seconds <= MAXIMUM_UNIX_SECONDS && (nanoseconds as u64) < NANOSECONDS_PER_SECOND
-    );
+    if nanoseconds as u64 >= NANOSECONDS_PER_SECOND {
+        assert_eq!(
+            encoded,
+            Err(TimestampError::NanosecondsOutOfRange { nanoseconds })
+        );
+    } else if seconds > MAXIMUM_UNIX_SECONDS {
+        assert_eq!(encoded, Err(TimestampError::SecondsOutOfRange { seconds }));
+    } else {
+        assert!(encoded.is_ok());
+    }
 }
 
 /// Falsification: replayable `falsifications/verification.parse_then_serialize_is_the_identity.patch`

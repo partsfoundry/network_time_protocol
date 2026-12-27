@@ -33,7 +33,7 @@ The crate therefore reads the high bit of the seconds field as a fixed pivot:
 
 The representable window in Unix seconds is `0..=4_233_462_143`, the Unix epoch to 2104-02-26
 09:42:23 UTC. The crate clips the lower edge at 1970 because it uses unsigned Unix seconds.
-`Timestamp::from_unix` returns `None` outside the window rather than wrapping a value onto a date
+`Timestamp::from_unix` returns an error outside the window rather than wrapping a value onto a date
 136 years off.
 
 ## The arithmetic across the boundary

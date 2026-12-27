@@ -170,22 +170,30 @@ impl Timestamp {
         self.0 == 0
     }
 
-    /// **Unix seconds and nanoseconds to an NTP timestamp.** `None` if `nanoseconds` is not a valid
-    /// sub-second (`>= 1_000_000_000`) or if `seconds` is outside `MINIMUM_UNIX_SECONDS..=`[`MAXIMUM_UNIX_SECONDS`],
-    /// where the era pivot could not read the result back.
+    /// **Unix seconds and nanoseconds to an NTP timestamp.** Returns `Ok` inside the window, and
+    /// an error when a field is out of range, where the era pivot could not read the result back.
     ///
     /// Refusing out of range rather than wrapping is the deliberate half of the 2036 handling: the
     /// conversion is only ever the identity's inverse inside the window, so outside it we return
-    /// nothing instead of a value that would decode to a date 136 years off.
-    pub const fn from_unix(seconds: u64, nanoseconds: u32) -> Option<Timestamp> {
-        if nanoseconds as u64 >= NANOSECONDS_PER_SECOND || seconds > MAXIMUM_UNIX_SECONDS {
-            return None;
+    /// an error instead of a value that would decode to a date 136 years off.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TimestampError::NanosecondsOutOfRange`] when `nanoseconds` is 1,000,000,000 or
+    /// more, checked first, and [`TimestampError::SecondsOutOfRange`] when `seconds` is above
+    /// [`MAXIMUM_UNIX_SECONDS`], checked after `nanoseconds`.
+    pub const fn from_unix(seconds: u64, nanoseconds: u32) -> Result<Timestamp, TimestampError> {
+        if nanoseconds as u64 >= NANOSECONDS_PER_SECOND {
+            return Err(TimestampError::NanosecondsOutOfRange { nanoseconds });
+        }
+        if seconds > MAXIMUM_UNIX_SECONDS {
+            return Err(TimestampError::SecondsOutOfRange { seconds });
         }
         // Wrapping is correct and intended here: for secs in range, the sum exceeds 2^32 exactly
         // when the instant is in era 0 (before 2036), and truncating to 32 bits is what the wire
         // format is. The era is recovered by the pivot on the way back.
         let ntp_seconds = ((seconds + UNIX_EPOCH_DELTA_SECONDS) % TICKS_PER_SECOND) as u32;
-        Some(Timestamp(
+        Ok(Timestamp(
             ((ntp_seconds as u64) << 32) | nanoseconds_to_ticks(nanoseconds) as u64,
         ))
     }
@@ -226,6 +234,41 @@ impl Timestamp {
         Interval((self.0.wrapping_sub(other.0) as i64) as i128)
     }
 }
+
+/// **Why [`Timestamp::from_unix`] refused a Unix timestamp.**
+///
+/// Each variant keeps the refused value, so a caller can report it or clamp it.
+#[non_exhaustive]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum TimestampError {
+    /// The nanosecond field is 1,000,000,000 or more, not a valid sub-second.
+    #[non_exhaustive]
+    NanosecondsOutOfRange {
+        /// The refused nanosecond value.
+        nanoseconds: u32,
+    },
+    /// The Unix second is above [`MAXIMUM_UNIX_SECONDS`].
+    #[non_exhaustive]
+    SecondsOutOfRange {
+        /// The refused Unix second.
+        seconds: u64,
+    },
+}
+
+impl core::fmt::Display for TimestampError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            TimestampError::NanosecondsOutOfRange { nanoseconds } => {
+                write!(f, "nanoseconds {nanoseconds} is 1000000000 or more")
+            }
+            TimestampError::SecondsOutOfRange { seconds } => {
+                write!(f, "seconds {seconds} is above 4233462143")
+            }
+        }
+    }
+}
+
+impl core::error::Error for TimestampError {}
 
 /// Nanoseconds to fraction ticks, **rounded to nearest**. `nanoseconds` must be under 1e9; the caller
 /// checks.
@@ -751,6 +794,7 @@ mod tests {
     extern crate std;
 
     use std::hash::{BuildHasher, Hasher, RandomState};
+    use std::string::ToString;
     use std::sync::OnceLock;
 
     use super::*;
@@ -854,10 +898,23 @@ mod tests {
         assert_eq!(last.to_unix(), (MAXIMUM_UNIX_SECONDS, 999_999_999));
         // Just outside is refused rather than aliased: one second past it would encode to the same seconds
         // field as 1968-01-20.
-        assert!(Timestamp::from_unix(MAXIMUM_UNIX_SECONDS + 1, 0).is_none());
-        assert!(Timestamp::from_unix(u64::MAX, 0).is_none());
+        assert_eq!(
+            Timestamp::from_unix(MAXIMUM_UNIX_SECONDS + 1, 0),
+            Err(TimestampError::SecondsOutOfRange {
+                seconds: MAXIMUM_UNIX_SECONDS + 1,
+            })
+        );
+        assert_eq!(
+            Timestamp::from_unix(u64::MAX, 0),
+            Err(TimestampError::SecondsOutOfRange { seconds: u64::MAX })
+        );
         // A nanosecond field that is not a sub-second is a caller bug, not a rounding opportunity.
-        assert!(Timestamp::from_unix(0, 1_000_000_000).is_none());
+        assert_eq!(
+            Timestamp::from_unix(0, 1_000_000_000),
+            Err(TimestampError::NanosecondsOutOfRange {
+                nanoseconds: 1_000_000_000,
+            })
+        );
     }
 
     /// **Every nanosecond there is, checked by running the code on all 10^9 of them**: 0.6 s, so
@@ -1266,13 +1323,67 @@ mod tests {
     /// survives the round trip.
     #[test]
     fn the_range_limit_is_exactly_where_the_docs_say() {
-        assert!(Timestamp::from_unix(MAXIMUM_UNIX_SECONDS, 0).is_some());
-        assert!(Timestamp::from_unix(MAXIMUM_UNIX_SECONDS + 1, 0).is_none());
+        assert!(Timestamp::from_unix(MAXIMUM_UNIX_SECONDS, 0).is_ok());
+        assert_eq!(
+            Timestamp::from_unix(MAXIMUM_UNIX_SECONDS + 1, 0),
+            Err(TimestampError::SecondsOutOfRange {
+                seconds: MAXIMUM_UNIX_SECONDS + 1,
+            })
+        );
         assert_eq!(MAXIMUM_UNIX_SECONDS, 4_233_462_143);
         const Y2100: u64 = 4_102_444_800; // 2100-01-01T00:00:00Z
         assert_eq!(
             Timestamp::from_unix(Y2100, 0).map(|t| t.to_unix()),
-            Some((Y2100, 0))
+            Ok((Y2100, 0))
+        );
+    }
+
+    /// Each refusal carries the value that caused it and says that value in its `Display` message.
+    #[test]
+    fn a_timestamp_error_keeps_the_refused_value_and_describes_it() {
+        let nanoseconds = TimestampError::NanosecondsOutOfRange {
+            nanoseconds: 1_000_000_001,
+        };
+        assert_eq!(
+            Timestamp::from_unix(0, 1_000_000_001),
+            Err(nanoseconds),
+            "the refused nanosecond comes back in the error"
+        );
+        assert_eq!(
+            nanoseconds.to_string(),
+            "nanoseconds 1000000001 is 1000000000 or more"
+        );
+
+        let seconds = TimestampError::SecondsOutOfRange {
+            seconds: MAXIMUM_UNIX_SECONDS + 1,
+        };
+        assert_eq!(
+            Timestamp::from_unix(MAXIMUM_UNIX_SECONDS + 1, 0),
+            Err(seconds),
+            "the refused second comes back in the error"
+        );
+        assert_eq!(
+            seconds.to_string(),
+            "seconds 4233462144 is above 4233462143"
+        );
+    }
+
+    /// Both variants satisfy `core::error::Error`, so a caller that needs a standard error trait
+    /// object can box them.
+    #[test]
+    fn a_timestamp_error_is_a_core_error() {
+        fn assert_error<E: core::error::Error>() {}
+        assert_error::<TimestampError>();
+    }
+
+    /// `nanoseconds` is refused before `seconds` when both are out of range.
+    #[test]
+    fn nanoseconds_are_refused_before_seconds_when_both_are_out_of_range() {
+        assert_eq!(
+            Timestamp::from_unix(u64::MAX, 1_000_000_000),
+            Err(TimestampError::NanosecondsOutOfRange {
+                nanoseconds: 1_000_000_000,
+            })
         );
     }
 
