@@ -539,10 +539,7 @@ const fn be64(w: &[u8], at: usize) -> u64 {
 ///     ..Packet::default()
 /// };
 /// let dest = Timestamp::from_unix(1_800_000_000, 1_000_000).unwrap();
-/// assert_eq!(
-///     query.accept(&spoof.to_bytes(), dest),
-///     Err(PacketError::OriginMismatch)
-/// );
+/// assert_eq!(query.accept(&spoof.to_bytes(), dest), Err(PacketError::OriginMismatch));
 ///
 /// // An unsolicited broadcast does not even get that far: mode 5 is not a reply.
 /// let broadcast = Packet { mode: 5, ..spoof };
