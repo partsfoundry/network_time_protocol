@@ -6,17 +6,14 @@ reads as a tidy bound, since 16 is the unsynchronized stratum and 15 sits right 
 Expected to fail: the harness's `expect("a consistent exchange is refused")`, on a stratum of 15,
 the farthest a synchronized server may be from a reference clock.
 
-Region: 1 src/lib.rs Query::accept sha256:0102f4463f982f6bbc5a42dc885c5b10baacf7e36c7d07c25edd63f3e647b7da
+Region: 1 src/lib.rs Query::accept sha256:79418a58195bc3fae1e3ae4bfeef0672961f6b15f254e8b43d37196ce08e2f85
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -687,7 +687,7 @@
-         if p.is_kiss_of_death() {
-             return Err(Reject::KissOfDeath(p.reference_id));
-         }
+@@ -813,4 +813,4 @@
 -        if p.stratum > MAXIMUM_STRATUM {
 +        if p.stratum >= MAXIMUM_STRATUM {
-             return Err(Reject::Stratum(p.stratum));
+             return Err(PacketError::Stratum { stratum: p.stratum });
          }
          if p.leap == leap::UNSYNCHRONIZED {

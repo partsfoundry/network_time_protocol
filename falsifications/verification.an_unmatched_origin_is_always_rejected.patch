@@ -5,17 +5,17 @@ attacker who guesses 32 bits instead of 64 gets a forged reply accepted.
 
 Expected to fail: the harness's `assert!(q.accept(&wire, Timestamp::from_bits(dest)).is_err())`.
 
-Region: 1 src/lib.rs Query::accept sha256:8689e581a392bf67840db79d9b5014ff5e48ae4656a8c25d39c99251eeecaf1e
+Region: 1 src/lib.rs Query::accept sha256:d78c1da74d7f7f799ad0f816ce910374fd1019970453f2ac4e9c82de27b6d698
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -681,7 +681,7 @@
-             return Err(Reject::Mode(p.mode));
+@@ -802,7 +802,7 @@
+             return Err(PacketError::Mode { mode: p.mode });
          }
          // Before anything else about the packet is believed: is it ours?
 -        if p.origin != self.nonce {
 +        if p.origin.seconds() != self.nonce.seconds() {
-             return Err(Reject::OriginMismatch);
+             return Err(PacketError::OriginMismatch);
          }
          if p.is_kiss_of_death() {

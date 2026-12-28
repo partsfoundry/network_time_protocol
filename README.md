@@ -33,7 +33,7 @@ a signed offset or delay with saturating nanosecond and microsecond accessors.
 version or mode, a mismatched origin, a kiss-o'-death, a stratum above `MAXIMUM_STRATUM` and an
 unsynchronized leap indicator. It also refuses a zero transmit timestamp, a root distance at or
 above `MAXIMUM_ROOT_DISTANCE`, a nonzero reference timestamp later than the transmit timestamp,
-and timestamps that disagree with causality. Each refusal is a `Reject` variant in that order.
+and timestamps that disagree with causality. Each refusal is a `PacketError` variant in that order.
 
 The crate owns no socket: the caller sends `Query::request` over the User Datagram Protocol (UDP)
 to port 123 (the `PORT` constant) and hands the reply, with its arrival time, to `Query::accept`.
