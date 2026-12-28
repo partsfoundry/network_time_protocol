@@ -8,6 +8,8 @@ sentence beside it.
 - First version.
 - `Timestamp::from_unix` now returns `Result<Timestamp, TimestampError>`; `TimestampError` names
   the refused value and says whether the nanoseconds or the seconds were out of range.
+- `Query::accept` and `Packet::parse` now return `PacketError` in place of `Reject`; `PacketError` carries each refused value in a named field, keeps the enum exhaustive with each data-bearing variant `#[non_exhaustive]`, and implements `Display` and `core::error::Error`.
+- `PacketError` now implements `Hash`.
 
 ## BUGS
 

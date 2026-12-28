@@ -25,7 +25,7 @@ pub const PORT: u16 = 123;
 
 /// The wire size of an NTP packet with no extension fields and no MAC, in bytes.
 ///
-/// We require exactly this and reject anything else ([`Reject::Length`]). A longer packet carries
+/// We require exactly this and reject anything else ([`PacketError::Length`]). A longer packet carries
 /// extension fields or a MAC, and since this crate implements neither, accepting one would mean
 /// silently ignoring authentication data a server went to the trouble of computing. Fail closed:
 /// we send 48 bytes, a compliant server answers with 48 bytes, and anything else is not a reply to
@@ -75,7 +75,7 @@ pub const MAXIMUM_UNIX_SECONDS: u64 = (TICKS_PER_SECOND - UNIX_EPOCH_DELTA_SECON
 
 /// The highest stratum a synchronized server may claim (`RFC 5905` `MAXSTRAT`). 1 is a reference
 /// clock, 15 is fifteen hops from one, 16 means "unsynchronized" and anything above is reserved.
-/// A reply outside `1..=15` is not a time source ([`Reject::Stratum`]).
+/// A reply outside `1..=15` is not a time source ([`PacketError::Stratum`]).
 pub const MAXIMUM_STRATUM: u8 = 15;
 
 /// The root distance we refuse outright, in [`ShortFormat`] units: 16 seconds, `RFC 5905`'s `MAXDISP`.
@@ -427,9 +427,11 @@ impl Packet {
     /// **Decode 48 bytes.** The only way this fails is a wrong length; every 48-byte input is a
     /// packet, because on the wire every 48-byte input is one. Semantic checks live in
     /// [`Query::accept`].
-    pub fn parse(wire: &[u8]) -> Result<Packet, Reject> {
+    pub fn parse(wire: &[u8]) -> Result<Packet, PacketError> {
         if wire.len() != PACKET_BYTES {
-            return Err(Reject::Length(wire.len()));
+            return Err(PacketError::Length {
+                received_length_bytes: wire.len(),
+            });
         }
         Ok(Packet {
             leap: wire[0] >> 6,
@@ -478,7 +480,7 @@ impl Packet {
     }
 
     /// Is the reference id a kiss code? True exactly when the stratum is 0, which is what makes the
-    /// four bytes ASCII (`DENY`, `RSTR`, `RATE`) instead of an address. See [`Reject::KissOfDeath`].
+    /// four bytes ASCII (`DENY`, `RSTR`, `RATE`) instead of an address. See [`PacketError::KissOfDeath`].
     pub(crate) const fn is_kiss_of_death(&self) -> bool {
         self.stratum == 0
     }
@@ -510,6 +512,9 @@ const fn be64(w: &[u8], at: usize) -> u64 {
 /// One variant per check [`Query::accept`] makes, so a client can tell a broken server from an
 /// attack, and a kiss-o'-death (an instruction to back off) from a failure to retry.
 ///
+/// This enum is exhaustive on purpose: another crate numbers each variant one to one, and a new
+/// check is a breaking release.
+///
 /// # Examples
 ///
 /// The nonce check runs before anything in the packet beyond its two framing fields (version and
@@ -517,7 +522,7 @@ const fn be64(w: &[u8], at: usize) -> u64 {
 /// replies gets nowhere:
 ///
 /// ```
-/// use network_time_protocol::{Packet, Query, Reject, Timestamp, VERSION, leap, mode};
+/// use network_time_protocol::{Packet, PacketError, Query, Timestamp, VERSION, leap, mode};
 ///
 /// let sent = Timestamp::from_unix(1_800_000_000, 0).unwrap();
 /// let query = Query::with_nonce(sent, Timestamp::from_bits(0x9e37_79b9_7f4a_7c15));
@@ -534,30 +539,51 @@ const fn be64(w: &[u8], at: usize) -> u64 {
 ///     ..Packet::default()
 /// };
 /// let dest = Timestamp::from_unix(1_800_000_000, 1_000_000).unwrap();
-/// assert_eq!(query.accept(&spoof.to_bytes(), dest), Err(Reject::OriginMismatch));
+/// assert_eq!(query.accept(&spoof.to_bytes(), dest), Err(PacketError::OriginMismatch));
 ///
 /// // An unsolicited broadcast does not even get that far: mode 5 is not a reply.
 /// let broadcast = Packet { mode: 5, ..spoof };
-/// assert_eq!(query.accept(&broadcast.to_bytes(), dest), Err(Reject::Mode(5)));
+/// let refused = query.accept(&broadcast.to_bytes(), dest);
+/// assert!(matches!(refused, Err(PacketError::Mode { mode: 5, .. })));
 /// ```
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Reject {
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum PacketError {
     /// Not 48 bytes. See [`PACKET_BYTES`] for why nothing else is accepted.
-    Length(usize),
+    #[non_exhaustive]
+    Length {
+        /// The length received, in bytes.
+        received_length_bytes: usize,
+    },
     /// The version is not [`VERSION`]. A server echoes the version it was asked, so this reply is
     /// not to our request.
-    Version(u8),
+    #[non_exhaustive]
+    Version {
+        /// The version field from the reply.
+        version: u8,
+    },
     /// The mode is not [`mode::SERVER`]. Broadcast and symmetric packets are unsolicited by
     /// construction; taking time from one would mean taking it from a machine we never asked.
-    Mode(u8),
+    #[non_exhaustive]
+    Mode {
+        /// The mode field from the reply.
+        mode: u8,
+    },
     /// **Stratum 0: a kiss-o'-death.** Not a time, an instruction. The payload is the four-byte kiss
     /// code: `RATE` (you are polling too fast, back off), `DENY` or `RSTR` (go away and do not come
     /// back). A client that treats this as a mere failure and retries is the abusive client the
     /// packet exists to stop, so it is its own variant.
-    KissOfDeath([u8; 4]),
+    #[non_exhaustive]
+    KissOfDeath {
+        /// The four-byte kiss code from the reference identifier.
+        code: [u8; 4],
+    },
     /// The stratum is above [`MAXIMUM_STRATUM`]: 16 is the server saying it is unsynchronized,
     /// above that is reserved. Either way it is not a time source.
-    Stratum(u8),
+    #[non_exhaustive]
+    Stratum {
+        /// The stratum field from the reply.
+        stratum: u8,
+    },
     /// The leap indicator is [`leap::UNSYNCHRONIZED`]. The server is telling us not to trust it.
     Unsynchronized,
     /// **The origin timestamp is not the nonce we sent.** The load-bearing check: this is what an
@@ -584,6 +610,42 @@ pub enum Reject {
     ReferenceAfterTransmit,
 }
 
+impl core::fmt::Display for PacketError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            PacketError::Length {
+                received_length_bytes,
+            } => write!(f, "packet length {received_length_bytes} is not 48"),
+            PacketError::Version { version } => write!(f, "version {version} is not 4"),
+            PacketError::Mode { mode } => write!(f, "mode {mode} is not server mode 4"),
+            PacketError::KissOfDeath { code } => {
+                write!(f, "kiss-o'-death code ")?;
+                for byte in code {
+                    write!(f, "{byte:02x}")?;
+                }
+                Ok(())
+            }
+            PacketError::Stratum { stratum } => write!(f, "stratum {stratum} is above 15"),
+            PacketError::Unsynchronized => write!(f, "server clock is unsynchronized"),
+            PacketError::OriginMismatch => write!(f, "origin timestamp does not match the nonce"),
+            PacketError::TransmitZero => write!(f, "transmit timestamp is zero"),
+            PacketError::ServerOrderReversed => write!(f, "server receive is after its transmit"),
+            PacketError::ClientOrderReversed => {
+                write!(f, "reply arrived before the request was sent")
+            }
+            PacketError::NegativeDelay => {
+                write!(f, "round trip is shorter than the server turnaround")
+            }
+            PacketError::RootDistance => write!(f, "root distance is at or above the maximum"),
+            PacketError::ReferenceAfterTransmit => {
+                write!(f, "reference timestamp is after the transmit timestamp")
+            }
+        }
+    }
+}
+
+impl core::error::Error for PacketError {}
+
 /// **One accepted sample**: the two numbers the protocol exists to produce, and the packet they came
 /// from.
 ///
@@ -598,7 +660,7 @@ pub struct Sample {
     /// halving, which is under a quarter of a nanosecond.
     pub offset: Interval,
     /// **The round-trip time, less the server's turnaround.** `RFC 5905`'s δ:
-    /// `(T4 - T1) - (T3 - T2)`. Never negative in an accepted sample ([`Reject::NegativeDelay`]),
+    /// `(T4 - T1) - (T3 - T2)`. Never negative in an accepted sample ([`PacketError::NegativeDelay`]),
     /// and the bound on how wrong `offset` can be: the true offset is within ±δ/2 of it.
     pub delay: Interval,
     /// The reply, in full, for the policy that is not this crate's to apply.
@@ -718,7 +780,7 @@ impl Query {
     /// kiss-o'-death, a stratum above [`MAXIMUM_STRATUM`] or an unsynchronized leap indicator; a
     /// zero transmit timestamp; a root distance of [`MAXIMUM_ROOT_DISTANCE`] or more; a non-zero
     /// reference timestamp later than the transmit timestamp; timestamps against causality (T2 ≤ T3,
-    /// T1 ≤ T4, a round trip no shorter than the turnaround). Each is its [`Reject`] variant. None
+    /// T1 ≤ T4, a round trip no shorter than the turnaround). Each is its [`PacketError`] variant. None
     /// authenticates: an on-path attacker sees the nonce. See the README for the scope of
     /// unauthenticated NTP.
     ///
@@ -727,52 +789,54 @@ impl Query {
     /// it cannot. A reply to an earlier `Query` fails the origin check because each carries its own
     /// nonce. A caller that keeps one nonce across requests must refuse a repeated transmit
     /// timestamp itself.
-    pub fn accept(&self, wire: &[u8], destination: Timestamp) -> Result<Sample, Reject> {
+    pub fn accept(&self, wire: &[u8], destination: Timestamp) -> Result<Sample, PacketError> {
         let p = Packet::parse(wire)?;
 
         if p.version != VERSION {
-            return Err(Reject::Version(p.version));
+            return Err(PacketError::Version { version: p.version });
         }
         if p.mode != mode::SERVER {
-            return Err(Reject::Mode(p.mode));
+            return Err(PacketError::Mode { mode: p.mode });
         }
         // Before anything else about the packet is believed: is it ours?
         if p.origin != self.nonce {
-            return Err(Reject::OriginMismatch);
+            return Err(PacketError::OriginMismatch);
         }
         if p.is_kiss_of_death() {
-            return Err(Reject::KissOfDeath(p.reference_id));
+            return Err(PacketError::KissOfDeath {
+                code: p.reference_id,
+            });
         }
         if p.stratum > MAXIMUM_STRATUM {
-            return Err(Reject::Stratum(p.stratum));
+            return Err(PacketError::Stratum { stratum: p.stratum });
         }
         if p.leap == leap::UNSYNCHRONIZED {
-            return Err(Reject::Unsynchronized);
+            return Err(PacketError::Unsynchronized);
         }
         if p.transmit.is_zero() {
-            return Err(Reject::TransmitZero);
+            return Err(PacketError::TransmitZero);
         }
         if p.root_distance() >= MAXIMUM_ROOT_DISTANCE {
-            return Err(Reject::RootDistance);
+            return Err(PacketError::RootDistance);
         }
         // Modular, like every comparison of two timestamps here.
         if !p.reference.is_zero() && p.transmit.since(p.reference).is_negative() {
-            return Err(Reject::ReferenceAfterTransmit);
+            return Err(PacketError::ReferenceAfterTransmit);
         }
 
         // Modular differences throughout (Timestamp::since), so an exchange across the 2036
         // rollover is right rather than 136 years out.
         let server = p.transmit.since(p.receive); // T3 - T2
         if server.is_negative() {
-            return Err(Reject::ServerOrderReversed);
+            return Err(PacketError::ServerOrderReversed);
         }
         let round = destination.since(self.sent); // T4 - T1
         if round.is_negative() {
-            return Err(Reject::ClientOrderReversed);
+            return Err(PacketError::ClientOrderReversed);
         }
         let delay = Interval(round.0 - server.0);
         if delay.is_negative() {
-            return Err(Reject::NegativeDelay);
+            return Err(PacketError::NegativeDelay);
         }
 
         let offset = Interval((p.receive.since(self.sent).0 + p.transmit.since(destination).0) / 2);
@@ -1063,15 +1127,15 @@ mod tests {
         // The load-bearing check. An attacker who cannot see our request has to produce this field,
         // and one bit wrong is enough.
         let w = tweak(|w| w[31] ^= 1);
-        assert_eq!(query().accept(&w, T4), Err(Reject::OriginMismatch));
+        assert_eq!(query().accept(&w, T4), Err(PacketError::OriginMismatch));
         // A zero origin (a server that echoed nothing) is not a pass either.
         let w = tweak(|w| w[24..32].fill(0));
-        assert_eq!(query().accept(&w, T4), Err(Reject::OriginMismatch));
+        assert_eq!(query().accept(&w, T4), Err(PacketError::OriginMismatch));
         // And the check is against the NONCE, not the send time: a reply echoing our true send
         // time is a forgery, while the one echoing the nonce is accepted and its arithmetic still
         // uses the true T1.
         let w = tweak(|w| w[24..32].copy_from_slice(&T1.bits().to_be_bytes()));
-        assert_eq!(query().accept(&w, T4), Err(Reject::OriginMismatch));
+        assert_eq!(query().accept(&w, T4), Err(PacketError::OriginMismatch));
         assert_eq!(
             query().accept(&reply(), T4).unwrap().offset.nanoseconds(),
             500_149_999
@@ -1080,7 +1144,7 @@ mod tests {
         let other_nonce = fresh_nonce();
         assert_ne!(other_nonce, test_nonce());
         let other = Query::with_nonce(T1, other_nonce);
-        assert_eq!(other.accept(&reply(), T4), Err(Reject::OriginMismatch));
+        assert_eq!(other.accept(&reply(), T4), Err(PacketError::OriginMismatch));
     }
 
     /// A broadcast packet is unsolicited, so nobody should believe it, even carrying our origin
@@ -1096,7 +1160,7 @@ mod tests {
             7,
         ] {
             let w = tweak(|w| w[0] = (w[0] & !0b111) | m);
-            assert_eq!(query().accept(&w, T4), Err(Reject::Mode(m)));
+            assert_eq!(query().accept(&w, T4), Err(PacketError::Mode { mode: m }));
         }
     }
 
@@ -1108,7 +1172,10 @@ mod tests {
                 continue;
             }
             let w = tweak(|w| w[0] = (w[0] & !0b111000) | (version << 3));
-            assert_eq!(query().accept(&w, T4), Err(Reject::Version(version)));
+            assert_eq!(
+                query().accept(&w, T4),
+                Err(PacketError::Version { version })
+            );
         }
     }
 
@@ -1119,7 +1186,12 @@ mod tests {
     #[test]
     fn the_reply_checks_refuse_in_the_order_the_readme_names() {
         // A wrong length is refused before any byte is read.
-        assert_eq!(query().accept(&reply()[..47], T4), Err(Reject::Length(47)));
+        assert_eq!(
+            query().accept(&reply()[..47], T4),
+            Err(PacketError::Length {
+                received_length_bytes: 47,
+            })
+        );
 
         let mut p = Packet::parse(&reply()).unwrap();
         p.version = 5;
@@ -1134,34 +1206,40 @@ mod tests {
         p.receive = Timestamp::from_bits(2);
         p.transmit = Timestamp::ZERO;
         let mut dest = Timestamp::from_bits(T1.bits().wrapping_sub(3 << 32));
-        let check = |p: &Packet, dest: Timestamp, want: Reject| {
+        let check = |p: &Packet, dest: Timestamp, want: PacketError| {
             assert_eq!(query().accept(&p.to_bytes(), dest), Err(want));
         };
 
-        check(&p, dest, Reject::Version(5));
+        check(&p, dest, PacketError::Version { version: 5 });
         p.version = VERSION;
-        check(&p, dest, Reject::Mode(mode::CLIENT));
+        check(&p, dest, PacketError::Mode { mode: mode::CLIENT });
         p.mode = mode::SERVER;
-        check(&p, dest, Reject::OriginMismatch);
+        check(&p, dest, PacketError::OriginMismatch);
         p.origin = test_nonce();
-        check(&p, dest, Reject::KissOfDeath(*b"RATE"));
+        check(&p, dest, PacketError::KissOfDeath { code: *b"RATE" });
         p.stratum = MAXIMUM_STRATUM + 1;
-        check(&p, dest, Reject::Stratum(MAXIMUM_STRATUM + 1));
+        check(
+            &p,
+            dest,
+            PacketError::Stratum {
+                stratum: MAXIMUM_STRATUM + 1,
+            },
+        );
         p.stratum = 2;
-        check(&p, dest, Reject::Unsynchronized);
+        check(&p, dest, PacketError::Unsynchronized);
         p.leap = leap::NONE;
-        check(&p, dest, Reject::TransmitZero);
+        check(&p, dest, PacketError::TransmitZero);
         p.transmit = Timestamp::from_bits(1);
-        check(&p, dest, Reject::RootDistance);
+        check(&p, dest, PacketError::RootDistance);
         p.root_dispersion = ShortFormat::from_bits(0);
-        check(&p, dest, Reject::ReferenceAfterTransmit);
+        check(&p, dest, PacketError::ReferenceAfterTransmit);
         p.reference = Timestamp::ZERO;
-        check(&p, dest, Reject::ServerOrderReversed);
+        check(&p, dest, PacketError::ServerOrderReversed);
         p.receive = Timestamp::from_bits(1);
         p.transmit = Timestamp::from_bits(1 + (2 << 32));
-        check(&p, dest, Reject::ClientOrderReversed);
+        check(&p, dest, PacketError::ClientOrderReversed);
         dest = T4;
-        check(&p, dest, Reject::NegativeDelay);
+        check(&p, dest, PacketError::NegativeDelay);
         p.receive = p.transmit;
         assert!(query().accept(&p.to_bytes(), dest).is_ok());
     }
@@ -1175,7 +1253,10 @@ mod tests {
                 w[1] = 0;
                 w[12..16].copy_from_slice(code);
             });
-            assert_eq!(query().accept(&w, T4), Err(Reject::KissOfDeath(*code)));
+            assert_eq!(
+                query().accept(&w, T4),
+                Err(PacketError::KissOfDeath { code: *code })
+            );
         }
     }
 
@@ -1183,12 +1264,18 @@ mod tests {
     fn a_server_that_says_it_is_lost_is_believed() {
         // Stratum 16 is "unsynchronized", above it is reserved.
         let w = tweak(|w| w[1] = 16);
-        assert_eq!(query().accept(&w, T4), Err(Reject::Stratum(16)));
+        assert_eq!(
+            query().accept(&w, T4),
+            Err(PacketError::Stratum { stratum: 16 })
+        );
         let w = tweak(|w| w[1] = 255);
-        assert_eq!(query().accept(&w, T4), Err(Reject::Stratum(255)));
+        assert_eq!(
+            query().accept(&w, T4),
+            Err(PacketError::Stratum { stratum: 255 })
+        );
         // The leap indicator says the same thing in two bits.
         let w = tweak(|w| w[0] |= leap::UNSYNCHRONIZED << 6);
-        assert_eq!(query().accept(&w, T4), Err(Reject::Unsynchronized));
+        assert_eq!(query().accept(&w, T4), Err(PacketError::Unsynchronized));
         // A leap second pending is NOT a rejection: the clock is fine, the day is not 86400 s long,
         // and interpreting that is the calendar's problem.
         let w = tweak(|w| w[0] = (w[0] & 0b0011_1111) | (leap::INSERT << 6));
@@ -1198,7 +1285,7 @@ mod tests {
     #[test]
     fn a_zero_transmit_timestamp_is_not_a_time() {
         let w = tweak(|w| w[40..48].fill(0));
-        assert_eq!(query().accept(&w, T4), Err(Reject::TransmitZero));
+        assert_eq!(query().accept(&w, T4), Err(PacketError::TransmitZero));
     }
 
     #[test]
@@ -1209,13 +1296,16 @@ mod tests {
             w[32..40].copy_from_slice(&REPLY[40..48]);
             w[40..48].copy_from_slice(&t2);
         });
-        assert_eq!(query().accept(&w, T4), Err(Reject::ServerOrderReversed));
+        assert_eq!(
+            query().accept(&w, T4),
+            Err(PacketError::ServerOrderReversed)
+        );
 
         // T4 < T1: the reply arrived before we sent. Our side of the wire, our clock.
         let early = Timestamp::from_bits(T1.bits() - 1);
         assert_eq!(
             query().accept(&reply(), early),
-            Err(Reject::ClientOrderReversed)
+            Err(PacketError::ClientOrderReversed)
         );
 
         // The round trip shorter than the server's own turnaround: each half is causally fine and
@@ -1225,7 +1315,7 @@ mod tests {
         p.transmit = Timestamp::from_bits(T1.bits() + (1 << 32)); // a full second of thinking
         assert_eq!(
             query().accept(&p.to_bytes(), T4), // T4 is only 23 ms after T1
-            Err(Reject::NegativeDelay)
+            Err(PacketError::NegativeDelay)
         );
     }
 
@@ -1237,7 +1327,7 @@ mod tests {
             w[4..8].copy_from_slice(&u32::MAX.to_be_bytes());
             w[8..12].copy_from_slice(&u32::MAX.to_be_bytes());
         });
-        assert_eq!(query().accept(&w, T4), Err(Reject::RootDistance));
+        assert_eq!(query().accept(&w, T4), Err(PacketError::RootDistance));
         assert_eq!(
             Packet::parse(&w).unwrap().root_distance(),
             ShortFormat::from_bits(u32::MAX)
@@ -1248,9 +1338,15 @@ mod tests {
         p.root_dispersion = ShortFormat::from_bits(MAXIMUM_ROOT_DISTANCE.bits() - 1);
         assert!(query().accept(&p.to_bytes(), T4).is_ok());
         p.root_dispersion = MAXIMUM_ROOT_DISTANCE;
-        assert_eq!(query().accept(&p.to_bytes(), T4), Err(Reject::RootDistance));
+        assert_eq!(
+            query().accept(&p.to_bytes(), T4),
+            Err(PacketError::RootDistance)
+        );
         p.root_dispersion = ShortFormat::from_bits(MAXIMUM_ROOT_DISTANCE.bits() + 1);
-        assert_eq!(query().accept(&p.to_bytes(), T4), Err(Reject::RootDistance));
+        assert_eq!(
+            query().accept(&p.to_bytes(), T4),
+            Err(PacketError::RootDistance)
+        );
     }
 
     #[test]
@@ -1262,7 +1358,7 @@ mod tests {
         p.reference = Timestamp::from_bits(p.transmit.bits() + 1);
         assert_eq!(
             query().accept(&p.to_bytes(), T4),
-            Err(Reject::ReferenceAfterTransmit)
+            Err(PacketError::ReferenceAfterTransmit)
         );
         // Modular, so a reference just before the 2036 rollover is earlier than a transmit just
         // after it.
@@ -1301,9 +1397,24 @@ mod tests {
     fn a_reply_of_the_wrong_size_is_refused_rather_than_truncated() {
         let mut long = [0u8; PACKET_BYTES + 20];
         long[..PACKET_BYTES].copy_from_slice(&reply());
-        assert_eq!(query().accept(&long, T4), Err(Reject::Length(68)));
-        assert_eq!(query().accept(&reply()[..47], T4), Err(Reject::Length(47)));
-        assert_eq!(query().accept(&[], T4), Err(Reject::Length(0)));
+        assert_eq!(
+            query().accept(&long, T4),
+            Err(PacketError::Length {
+                received_length_bytes: 68,
+            })
+        );
+        assert_eq!(
+            query().accept(&reply()[..47], T4),
+            Err(PacketError::Length {
+                received_length_bytes: 47,
+            })
+        );
+        assert_eq!(
+            query().accept(&[], T4),
+            Err(PacketError::Length {
+                received_length_bytes: 0,
+            })
+        );
     }
 
     #[test]
@@ -1376,6 +1487,82 @@ mod tests {
         assert_error::<TimestampError>();
     }
 
+    /// Every refusal describes itself, and the kiss code prints as eight lowercase hex digits.
+    #[test]
+    fn a_packet_error_describes_itself() {
+        assert_eq!(
+            PacketError::Length {
+                received_length_bytes: 47
+            }
+            .to_string(),
+            "packet length 47 is not 48"
+        );
+        assert_eq!(
+            PacketError::Version { version: 5 }.to_string(),
+            "version 5 is not 4"
+        );
+        assert_eq!(
+            PacketError::Mode { mode: 5 }.to_string(),
+            "mode 5 is not server mode 4"
+        );
+        assert_eq!(
+            PacketError::KissOfDeath { code: *b"RATE" }.to_string(),
+            "kiss-o'-death code 52415445"
+        );
+        assert_eq!(
+            PacketError::Stratum { stratum: 16 }.to_string(),
+            "stratum 16 is above 15"
+        );
+        assert_eq!(
+            PacketError::Unsynchronized.to_string(),
+            "server clock is unsynchronized"
+        );
+        assert_eq!(
+            PacketError::OriginMismatch.to_string(),
+            "origin timestamp does not match the nonce"
+        );
+        assert_eq!(
+            PacketError::TransmitZero.to_string(),
+            "transmit timestamp is zero"
+        );
+        assert_eq!(
+            PacketError::ServerOrderReversed.to_string(),
+            "server receive is after its transmit"
+        );
+        assert_eq!(
+            PacketError::ClientOrderReversed.to_string(),
+            "reply arrived before the request was sent"
+        );
+        assert_eq!(
+            PacketError::NegativeDelay.to_string(),
+            "round trip is shorter than the server turnaround"
+        );
+        assert_eq!(
+            PacketError::RootDistance.to_string(),
+            "root distance is at or above the maximum"
+        );
+        assert_eq!(
+            PacketError::ReferenceAfterTransmit.to_string(),
+            "reference timestamp is after the transmit timestamp"
+        );
+    }
+
+    /// `PacketError` satisfies `core::error::Error`, so a caller can box it.
+    #[test]
+    fn a_packet_error_is_a_core_error() {
+        fn assert_error<E: core::error::Error>() {}
+        assert_error::<PacketError>();
+    }
+
+    /// `PacketError` satisfies `core::hash::Hash`, and equal errors hash alike.
+    #[test]
+    fn a_packet_error_is_hashable_and_equal_values_hash_alike() {
+        let a = PacketError::KissOfDeath { code: *b"RATE" };
+        let b = PacketError::KissOfDeath { code: *b"RATE" };
+        let state = RandomState::new();
+        assert_eq!(state.hash_one(a), state.hash_one(b));
+    }
+
     /// `nanoseconds` is refused before `seconds` when both are out of range.
     #[test]
     fn nanoseconds_are_refused_before_seconds_when_both_are_out_of_range() {
@@ -1422,7 +1609,10 @@ mod tests {
         let w = tweak(|w| w[1] = MAXIMUM_STRATUM);
         assert!(query().accept(&w, T4).is_ok());
         let w = tweak(|w| w[1] = MAXIMUM_STRATUM + 1);
-        assert_eq!(query().accept(&w, T4), Err(Reject::Stratum(16)));
+        assert_eq!(
+            query().accept(&w, T4),
+            Err(PacketError::Stratum { stratum: 16 })
+        );
     }
 }
 
