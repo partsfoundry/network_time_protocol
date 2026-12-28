@@ -549,7 +549,7 @@ const fn be64(w: &[u8], at: usize) -> u64 {
 /// let refused = query.accept(&broadcast.to_bytes(), dest);
 /// assert!(matches!(refused, Err(PacketError::Mode { mode: 5, .. })));
 /// ```
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum PacketError {
     /// Not 48 bytes. See [`PACKET_BYTES`] for why nothing else is accepted.
     #[non_exhaustive]
@@ -1555,6 +1555,15 @@ mod tests {
     fn a_packet_error_is_a_core_error() {
         fn assert_error<E: core::error::Error>() {}
         assert_error::<PacketError>();
+    }
+
+    /// `PacketError` satisfies `core::hash::Hash`, and equal errors hash alike.
+    #[test]
+    fn a_packet_error_is_hashable_and_equal_values_hash_alike() {
+        let a = PacketError::KissOfDeath { code: *b"RATE" };
+        let b = PacketError::KissOfDeath { code: *b"RATE" };
+        let state = RandomState::new();
+        assert_eq!(state.hash_one(a), state.hash_one(b));
     }
 
     /// `nanoseconds` is refused before `seconds` when both are out of range.
