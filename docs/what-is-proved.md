@@ -15,7 +15,7 @@ that turns it red at its own assertion.
 | `parse_then_serialize_is_the_identity` | all 2^384 48-byte packets |
 | `an_unmatched_origin_is_always_rejected` | all 2^384 packets: no combination of the other 40 bytes gets one past the nonce check |
 | `accepting_is_total_and_a_sample_is_coherent` | all 2^384 packets and any three timestamps: `accept` never panics or overflows, and an accepted sample has a non-negative delay, a stratum from 1 to 15, mode 4 and a nonzero transmit timestamp |
-| `a_consistent_exchange_is_accepted` | any four timestamps whose modular differences are non-negative, with a round trip covering the turnaround: `accept` takes the reply, and the delay and offset are the `RFC 5905` formulas |
+| `a_consistent_exchange_is_accepted` | any four timestamps whose decoded differences over the fixed era window are non-negative, with a round trip covering the turnaround: `accept` takes the reply, and the delay and offset are the `RFC 5905` formulas |
 | `the_interval_conversions_are_total` | every `i128` tick count `Interval::from_ticks` takes: `nanoseconds` and `microseconds` never overflow, and neither changes the interval's sign |
 
 A model checker earns its place on the three 2^384 harnesses, because the domain is unenumerable

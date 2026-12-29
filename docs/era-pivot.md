@@ -38,7 +38,13 @@ The representable window in Unix seconds is `0..=4_233_462_143`, the Unix epoch 
 
 ## The arithmetic across the boundary
 
-The crate takes timestamp differences as `wrapping_sub` on the raw 64-bit values and reads the
-result back as signed. That makes an exchange straddling the 2036 boundary come out as three
-seconds instead of minus 136 years. `Timestamp::since` and the `Interval` type hold that
-arithmetic, and a test drives an exchange across the rollover.
+The fixed pivot decodes the 32-bit seconds field into consecutive Unix seconds from 20 January
+1968 to 26 February 2104. The fraction is the tick inside that second, so every 64-bit timestamp
+has one position in the window. `Timestamp::since` subtracts those positions and returns the exact
+signed difference in `Interval` ticks; it never wraps. An exchange straddling the 2036 boundary
+therefore comes out as three seconds instead of minus 136 years. Clocks more than 68 years apart
+keep the right sign of the offset as long as both lie inside the window, which spans about 136
+years. `Timestamp::to_unix` clips the pre-1970 corner to zero because Unix seconds take no sign;
+`Timestamp::since` keeps the signed positions so the mapping stays one-to-one. `Query::accept`
+uses `Timestamp::since` for the offset and the causality checks. Tests drive an exchange across
+the rollover and a pair of clocks more than 68 years apart.

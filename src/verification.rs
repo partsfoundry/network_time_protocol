@@ -148,11 +148,11 @@ fn accepting_is_total_and_a_sample_is_coherent() {
 /// Falsification: replayable `falsifications/verification.a_consistent_exchange_is_accepted.patch`
 /// **A consistent exchange is accepted, with `RFC 5905`'s offset and delay.** Without this, an
 /// `accept` that refused every packet would satisfy
-/// [`accepting_is_total_and_a_sample_is_coherent`]. From any four timestamps whose modular
-/// differences are non-negative and whose round trip covers the server's turnaround, a version 4,
-/// mode 4 reply with a stratum in 1 to 15, a non-zero transmit timestamp and a root distance under
-/// the maximum is accepted, and its delay is `(T4 - T1) - (T3 - T2)` and its offset
-/// `((T2 - T1) + (T3 - T4)) / 2`.
+/// [`accepting_is_total_and_a_sample_is_coherent`]. From any four timestamps whose decoded
+/// differences over the fixed era window are non-negative and whose round trip covers the
+/// server's turnaround, a version 4, mode 4 reply with a stratum in 1 to 15, a non-zero transmit
+/// timestamp and a root distance under the maximum is accepted, and its delay is
+/// `(T4 - T1) - (T3 - T2)` and its offset `((T2 - T1) + (T3 - T4)) / 2`.
 #[kani::proof]
 #[kani::unwind(49)]
 fn a_consistent_exchange_is_accepted() {
@@ -164,8 +164,9 @@ fn a_consistent_exchange_is_accepted() {
     let stratum: u8 = kani::any();
     let root_delay: u32 = kani::any();
     let root_dispersion: u32 = kani::any();
-    let server = t3.wrapping_sub(t2) as i64 as i128;
-    let round = t4.wrapping_sub(t1) as i64 as i128;
+    let at = |bits: u64| Timestamp::from_bits(bits).window_ticks();
+    let server = at(t3) - at(t2);
+    let round = at(t4) - at(t1);
     kani::assume(server >= 0 && round >= server);
     kani::assume(t3 != 0);
     kani::assume((1..=MAXIMUM_STRATUM).contains(&stratum));
@@ -189,8 +190,8 @@ fn a_consistent_exchange_is_accepted() {
     let sample = q.accept(&packet.to_bytes(), Timestamp::from_bits(t4));
     let sample = sample.expect("a consistent exchange is refused");
     assert_eq!(sample.delay.ticks(), round - server);
-    let to_server = t2.wrapping_sub(t1) as i64 as i128;
-    let from_server = t3.wrapping_sub(t4) as i64 as i128;
+    let to_server = at(t2) - at(t1);
+    let from_server = at(t3) - at(t4);
     assert_eq!(sample.offset.ticks(), (to_server + from_server) / 2);
 }
 
