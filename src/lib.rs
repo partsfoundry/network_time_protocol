@@ -1645,7 +1645,7 @@ mod tests {
     #[test]
     fn timestamp_since_is_exact_over_the_whole_fixed_window() {
         let epoch = Timestamp::from_unix(0, 0).unwrap();
-        let max = Timestamp::from_unix(MAXIMUM_UNIX_SECONDS, 0).unwrap();
+        let maximum = Timestamp::from_unix(MAXIMUM_UNIX_SECONDS, 0).unwrap();
         let half_era = Timestamp::from_unix(1 << 31, 0).unwrap();
         assert_eq!(half_era.since(epoch).ticks(), 1i128 << 63);
         assert_eq!(
@@ -1654,10 +1654,10 @@ mod tests {
         );
         assert_eq!(epoch.since(half_era).ticks(), -(1i128 << 63));
         assert_eq!(
-            max.since(epoch).ticks(),
+            maximum.since(epoch).ticks(),
             (MAXIMUM_UNIX_SECONDS as i128) << 32,
         );
-        assert!(epoch.since(max).is_negative());
+        assert!(epoch.since(maximum).is_negative());
         // NTP seconds 0x80000000 is 20 January 1968, which `to_unix` clips to 1970.
         let pre_epoch = Timestamp::from_bits(0x8000_0000_0000_0000);
         assert_eq!(pre_epoch.to_unix(), (0, 0));
