@@ -250,7 +250,7 @@ hosts no documentation site while the crate remains unpublished.
   the pivot's window, 1970 to 2104 for a local clock. A caller whose clock has no battery backup
   must start the local clock inside that window, for example from a build date, because the crate
   cannot represent a time outside it. The server's time must lie inside the window too: an
-  exchange across 26 February 2104 reads about 136 years wrong. RFC 5905 section 6 takes the
+  exchange across 26 February 2104 reads about 136 years wrong. `RFC 5905` section 6 takes the
   modular difference, which reads that exchange right and fails past 68 years instead. This crate
   chooses the fixed window.
 - A root distance of exactly 16 seconds is refused, matching the `RFC 5905` reference `packet()`
