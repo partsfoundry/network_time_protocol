@@ -8,8 +8,9 @@
 //! it, so a time from here is untrusted input the client may propose and never set.
 //! [`Packet::parse`] is total on 48 bytes; [`Query::accept`] alone rejects. A timestamp counts
 //! from 1900 in binary fractions ([`Timestamp`]), its seconds wrap on 7 February 2036 at
-//! 06:28:16 UTC ([`Timestamp::to_unix`]), and offsets are modular ([`Interval`]). See the README
-//! for the scope, and `docs/era-pivot.md` and `docs/what-is-proved.md` for the details.
+//! 06:28:16 UTC ([`Timestamp::to_unix`]), and every timestamp decodes into one fixed 136-year
+//! window ([`Timestamp::since`]). See the README for the scope, and `docs/era-pivot.md` and
+//! `docs/what-is-proved.md` for the details.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -223,15 +224,32 @@ impl Timestamp {
         (seconds, ticks_to_nanoseconds(self.fraction()))
     }
 
-    /// The signed difference `self - other`, in fraction ticks, taken **modulo 2<sup>64</sup>** and
-    /// read back as signed.
+    /// The timestamp's position in fraction ticks since the Unix epoch across the fixed era window.
     ///
-    /// This is `RFC 5905`'s arithmetic and it is not an implementation detail. Two absolute decodings
-    /// subtracted would go wrong across the 2036 rollover by 2<sup>32</sup> seconds; wrapping
-    /// subtraction is right there and everywhere else, as long as the true difference is under
-    /// 68 years, which for the four timestamps of one exchange it always is.
+    /// The pivot in [`Timestamp::to_unix`] maps the 2<sup>32</sup> seconds field to consecutive
+    /// Unix seconds from 20 January 1968 (-61,505,152) to 26 February 2104 (4,233,462,143), and
+    /// the fraction is the tick within that second, so every 64-bit value maps to one tick count.
+    /// The pre-1970 corner is negative rather than clipped to zero as [`Timestamp::to_unix`] does,
+    /// which keeps the mapping one-to-one. The result fits well inside `i128`.
+    const fn window_ticks(self) -> i128 {
+        let seconds = self.seconds() as i128;
+        let unix_seconds = if seconds >= (1 << 31) {
+            seconds - UNIX_EPOCH_DELTA_SECONDS as i128
+        } else {
+            seconds + TICKS_PER_SECOND as i128 - UNIX_EPOCH_DELTA_SECONDS as i128
+        };
+        (unix_seconds << 32) + self.fraction() as i128
+    }
+
+    /// The signed difference `self - other`, in fraction ticks, over the fixed era window.
+    ///
+    /// Every timestamp decodes through the same fixed pivot as [`Timestamp::to_unix`], over the
+    /// window from 20 January 1968 to 26 February 2104, and the subtraction is exact for every
+    /// pair: any two values are at most about 136 years apart, and `Interval` holds the
+    /// difference in `i128` ticks. It never wraps, so two clocks more than 68 years apart keep
+    /// the right sign.
     pub const fn since(self, other: Timestamp) -> Interval {
-        Interval((self.0.wrapping_sub(other.0) as i64) as i128)
+        Interval(self.window_ticks() - other.window_ticks())
     }
 }
 
@@ -337,12 +355,13 @@ impl ShortFormat {
 
 /// **A signed time interval, in NTP fraction ticks** (2<sup>-32</sup> s), held in `i128`.
 ///
-/// `i128` rather than `i64` because the inputs are hostile. Two timestamps 68 years apart differ by
-/// 2<sup>63</sup> ticks, and the offset formula adds two such differences, so an `i64` accumulator
-/// would overflow on a packet an attacker can send for free. Widening costs nothing here (this is
-/// arithmetic done once per sample, not per byte) and it means the computation is **total**: there
-/// is no input, however absurd, on which it panics. Kani proves that for `accept`, and for the two
-/// accessors over every `i128` [`Interval::from_ticks`] takes.
+/// `i128` rather than `i64` because the inputs are hostile. Two timestamps at opposite ends of the
+/// fixed era window differ by about 2<sup>64</sup> ticks, and the offset formula adds two such
+/// differences, so an `i64` accumulator would overflow on a packet an attacker can send for free.
+/// Widening costs nothing here (this is arithmetic done once per sample, not per byte) and it
+/// means the computation is **total**: there is no input, however absurd, on which it panics. Kani
+/// proves that for `accept`, and for the two accessors over every `i128`
+/// [`Interval::from_ticks`] takes.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Hash)]
 pub struct Interval(i128);
 
@@ -657,7 +676,10 @@ pub struct Sample {
     /// **How far our clock is behind the server's**, so a reader adds it. `RFC 5905`'s θ:
     /// `((T2 - T1) + (T3 - T4)) / 2`, which cancels the path delay exactly when the path is
     /// symmetric and is wrong by half the asymmetry when it is not. Truncated toward zero by the
-    /// halving, which is under a quarter of a nanosecond.
+    /// halving, which is under a quarter of a nanosecond. Computed over the fixed era window, so
+    /// the sign and magnitude are right for two clocks inside the window even when they differ by
+    /// more than 68 years; the caller must keep its local clock inside the window (1970 to 2104
+    /// for a [`Timestamp::from_unix`] value, for example by starting it from a build date).
     pub offset: Interval,
     /// **The round-trip time, less the server's turnaround.** `RFC 5905`'s δ:
     /// `(T4 - T1) - (T3 - T2)`. Never negative in an accepted sample ([`PacketError::NegativeDelay`]),
@@ -819,13 +841,14 @@ impl Query {
         if p.root_distance() >= MAXIMUM_ROOT_DISTANCE {
             return Err(PacketError::RootDistance);
         }
-        // Modular, like every comparison of two timestamps here.
+        // Decoded over the fixed era window, like every comparison of two timestamps here.
         if !p.reference.is_zero() && p.transmit.since(p.reference).is_negative() {
             return Err(PacketError::ReferenceAfterTransmit);
         }
 
-        // Modular differences throughout (Timestamp::since), so an exchange across the 2036
-        // rollover is right rather than 136 years out.
+        // Absolute differences over the fixed era window (Timestamp::since), so an exchange
+        // across the 2036 rollover and one between clocks more than 68 years apart both come out
+        // right.
         let server = p.transmit.since(p.receive); // T3 - T2
         if server.is_negative() {
             return Err(PacketError::ServerOrderReversed);
@@ -1099,11 +1122,12 @@ mod tests {
         assert!((s.offset.nanoseconds() - truth).abs() <= s.delay.nanoseconds() / 2);
     }
 
-    /// The reason the arithmetic is modular. T1 is two seconds before the rollover (seconds field
-    /// 0xFFFFFFFE) and T4 one second after (0x00000001), so the raw seconds go down across the
-    /// exchange: decoding then subtracting gives a delay of minus 136 years, wrapping gives three
-    /// seconds. Round trip 3 s and turnaround 1.5 s make the delay 1.5 s, and the offset
-    /// ((T2-T1) + (T3-T4))/2 = (1 + -0.5)/2 = 0.25 s. T2 and T3 straddle the era boundary.
+    /// Why the difference is taken over the fixed era window. T1 is two seconds before the
+    /// rollover (seconds field 0xFFFFFFFE) and T4 one second after (0x00000001), so the raw
+    /// seconds field drops across the exchange: subtracting the raw seconds gives a delay of minus
+    /// 136 years, subtracting window positions gives three seconds. Round trip 3 s and turnaround
+    /// 1.5 s make the delay 1.5 s, and the offset ((T2-T1) + (T3-T4))/2 = (1 + -0.5)/2 = 0.25 s.
+    /// T2 and T3 straddle the era boundary.
     #[test]
     fn an_exchange_across_the_2036_rollover_comes_out_right() {
         let t1 = Timestamp::from_bits(0xFFFF_FFFE_0000_0000);
@@ -1360,8 +1384,8 @@ mod tests {
             query().accept(&p.to_bytes(), T4),
             Err(PacketError::ReferenceAfterTransmit)
         );
-        // Modular, so a reference just before the 2036 rollover is earlier than a transmit just
-        // after it.
+        // Decoded over the window, so a reference just before the 2036 rollover is earlier than
+        // a transmit just after it.
         p.reference = Timestamp::from_bits(0xFFFF_FFFF_0000_0000);
         p.transmit = Timestamp::from_bits(0x0000_0001_0000_0000);
         let q = Query::with_nonce(Timestamp::from_bits(0xFFFF_FFFE_0000_0000), test_nonce());
@@ -1572,6 +1596,73 @@ mod tests {
                 nanoseconds: 1_000_000_000,
             })
         );
+    }
+
+    /// A local clock at the Unix epoch and a server in February 2038 differ by more than 2^31
+    /// seconds, about 68 years. The offset is the true signed difference at and past the half-era,
+    /// in both directions.
+    #[test]
+    fn clocks_more_than_68_years_apart_keep_the_offset_sign() {
+        const FEB_2038: u64 = 2_149_125_248; // 2038-02-07T03:14:08Z, 2^31 + 1,641,600 s
+        assert_eq!(
+            Timestamp::from_unix(1 << 31, 0)
+                .unwrap()
+                .since(Timestamp::from_unix(0, 0).unwrap())
+                .ticks(),
+            1i128 << 63,
+        );
+        let reply_from = |at: u64, t2_ms: u32, t3_ms: u32| {
+            let mut p = Packet::parse(&reply()).unwrap();
+            p.reference = Timestamp::ZERO;
+            p.receive = Timestamp::from_unix(at, t2_ms * 1_000_000).unwrap();
+            p.transmit = Timestamp::from_unix(at, t3_ms * 1_000_000).unwrap();
+            p.to_bytes()
+        };
+        let check = |local_s: u64, server_s: u64, sign: i128| {
+            let sent = Timestamp::from_unix(local_s, 0).unwrap();
+            let dest = Timestamp::from_unix(local_s, 41_000_000).unwrap();
+            let wire = reply_from(server_s, 20, 21);
+            let sample = Query::with_nonce(sent, test_nonce())
+                .accept(&wire, dest)
+                .unwrap();
+            let truth = (server_s as i128 - local_s as i128) * 1_000_000_000;
+            assert_eq!(sample.offset.nanoseconds().signum(), sign);
+            assert!((sample.offset.nanoseconds() - truth).abs() <= sample.delay.nanoseconds() / 2);
+            assert_eq!(sample.delay.nanoseconds(), 40_000_000);
+        };
+        check(0, FEB_2038, 1);
+        check(FEB_2038, 0, -1);
+        // Exactly 2^31 seconds is the half-era edge, 2038-01-19T03:14:08Z: the true offset is
+        // positive here and would flip sign under modular subtraction.
+        check(0, 1 << 31, 1);
+        check(1 << 31, 0, -1);
+        // The whole window, 1970 to 2104, keeps its sign as well.
+        check(0, MAXIMUM_UNIX_SECONDS, 1);
+        check(MAXIMUM_UNIX_SECONDS, 0, -1);
+    }
+
+    /// `Timestamp::since` decodes both endpoints through the fixed pivot, so it is exact over the
+    /// whole window and on the pre-1970 corner `Timestamp::to_unix` clips, and never wraps.
+    #[test]
+    fn timestamp_since_is_exact_over_the_whole_fixed_window() {
+        let epoch = Timestamp::from_unix(0, 0).unwrap();
+        let maximum = Timestamp::from_unix(MAXIMUM_UNIX_SECONDS, 0).unwrap();
+        let half_era = Timestamp::from_unix(1 << 31, 0).unwrap();
+        assert_eq!(half_era.since(epoch).ticks(), 1i128 << 63);
+        assert_eq!(
+            half_era.since(epoch).nanoseconds(),
+            (1 << 31) * 1_000_000_000
+        );
+        assert_eq!(epoch.since(half_era).ticks(), -(1i128 << 63));
+        assert_eq!(
+            maximum.since(epoch).ticks(),
+            (MAXIMUM_UNIX_SECONDS as i128) << 32,
+        );
+        assert!(epoch.since(maximum).is_negative());
+        // NTP seconds 0x80000000 is 20 January 1968, which `to_unix` clips to 1970.
+        let pre_epoch = Timestamp::from_bits(0x8000_0000_0000_0000);
+        assert_eq!(pre_epoch.to_unix(), (0, 0));
+        assert_eq!(pre_epoch.since(epoch).ticks(), -(61_505_152i128 << 32));
     }
 
     /// An interval answers for its own sign and magnitude. `nanoseconds()` was the only accessor

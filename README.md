@@ -40,7 +40,11 @@ to port 123 (the `PORT` constant) and hands the reply, with its arrival time, to
 The caller draws the 64 random bits of each nonce from its own entropy source; the crate has no
 random number generator and takes the nonce as given. `Sample::offset` is how far the caller's
 clock is behind the server's, so the caller adds it to its own clock to agree with the server, and
-`Sample::delay` is the round-trip time less the server's turnaround.
+`Sample::delay` is the round-trip time less the server's turnaround. `Sample::offset` and
+`Timestamp::since` compute over the fixed era window, so a clock more than 68 years from the
+server still keeps the right sign. The caller must keep its local clock inside the window, 1970
+to 2104, for example by starting it from a build date. The crate cannot represent a time outside
+it.
 
 A `Query` serves one request. A reply to an earlier query fails the origin check because each query
 carries its own nonce. A caller that keeps one nonce across requests must refuse a repeated transmit
@@ -105,9 +109,9 @@ falsification patch under `falsifications/` that turns it red at its own asserti
 - `accepting_is_total_and_a_sample_is_coherent`: `Query::accept` is total over all 2^384 packets and
   any three timestamps, and an accepted sample has a non-negative delay, a stratum from 1 to 15, a
   server mode and a nonzero transmit timestamp.
-- `a_consistent_exchange_is_accepted`: any four timestamps with non-negative modular differences
-  and a round trip covering the server's turnaround produce an accepted reply with the `RFC 5905`
-  offset and delay.
+- `a_consistent_exchange_is_accepted`: any four timestamps whose decoded differences over the fixed
+  era window are non-negative and whose round trip covers the server's turnaround produce an
+  accepted reply with the `RFC 5905` offset and delay.
 - `the_interval_conversions_are_total`: every `i128` tick count converts to nanoseconds and
   microseconds without overflow and keeps its sign.
 
@@ -125,8 +129,10 @@ An NTP timestamp holds 32 bits of seconds since 1900 and 32 bits of binary fract
 roll over on 7 February 2036 at 06:28:16 UTC, so the field alone cannot name the era. The crate
 reads the high bit of the seconds field as a fixed pivot rather than a guess against a local
 clock. High bit set means era 0, counted from 1900; high bit clear means era 1, counted from the
-2036 rollover. The representable window runs from 1970 to 2104. `docs/era-pivot.md` gives the epoch
-arithmetic, the case against a nearest-era rule and the exact window.
+2036 rollover. The representable window runs from 1970 to 2104. `Timestamp::since` and
+`Query::accept` subtract decoded timestamps over that window, so an exchange across the rollover
+and one between clocks more than 68 years apart both keep the right sign. `docs/era-pivot.md` gives
+the epoch arithmetic, the case against a nearest-era rule and the exact window.
 
 ## Building and testing
 
@@ -240,7 +246,13 @@ hosts no documentation site while the crate remains unpublished.
 - No server selection, clock filtering, combining, retry policy or slewing. Those belong to the
   caller that owns the clock.
 - The fixed era pivot expires on 26 February 2104, and Unix seconds start at 1970 because the
-  crate returns an unsigned second.
+  crate returns an unsigned second. `Sample::offset` and `Timestamp::since` are exact only inside
+  the pivot's window, 1970 to 2104 for a local clock. A caller whose clock has no battery backup
+  must start the local clock inside that window, for example from a build date, because the crate
+  cannot represent a time outside it. The server's time must lie inside the window too: an
+  exchange across 26 February 2104 reads about 136 years wrong. `RFC 5905` section 6 takes the
+  modular difference, which reads that exchange right and fails past 68 years instead. This crate
+  chooses the fixed window.
 - A root distance of exactly 16 seconds is refused, matching the `RFC 5905` reference `packet()`
   check, and a nonzero reference timestamp later than the transmit timestamp is refused.
 
