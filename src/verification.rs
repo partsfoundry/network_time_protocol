@@ -164,7 +164,10 @@ fn a_consistent_exchange_is_accepted() {
     let stratum: u8 = kani::any();
     let root_delay: u32 = kani::any();
     let root_dispersion: u32 = kani::any();
-    let at = |bits: u64| Timestamp::from_bits(bits).window_ticks();
+    // Flip the high bit to count from the start of the fixed era window (20 January 1968).
+    // This deliberately does not call `Timestamp::window_ticks`, so an era error in the
+    // implementation fails the assertions below; the constant start cancels in each difference.
+    let at = |bits: u64| (bits ^ (1 << 63)) as i128;
     let server = at(t3) - at(t2);
     let round = at(t4) - at(t1);
     kani::assume(server >= 0 && round >= server);
