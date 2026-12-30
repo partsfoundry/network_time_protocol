@@ -56,38 +56,41 @@ timestamp equals the last accepted one, and that state belongs to the caller.
 ```rust
 use network_time_protocol::{Packet, Query, Timestamp, VERSION, leap, mode};
 
-// T1: what our clock said when we sent. The nonce is separate, and is 64 random bits.
-let sent = Timestamp::from_unix(1_800_000_000, 0).unwrap();
-let nonce = Timestamp::from_bits(0x9e37_79b9_7f4a_7c15);
-let query = Query::with_nonce(sent, nonce);
+fn main() -> Result<(), Box<dyn core::error::Error>> {
+    // T1: what our clock said when we sent. The nonce is separate, and is 64 random bits.
+    let sent = Timestamp::from_unix(1_800_000_000, 0)?;
+    let nonce = Timestamp::from_bits(0x9e37_79b9_7f4a_7c15);
+    let query = Query::with_nonce(sent, nonce);
 
-// On the wire the transmit field is the nonce, not the time; a server never interprets it.
-let request = Packet::parse(&query.request()).unwrap();
-assert_eq!(request.transmit, nonce);
-assert_eq!(request.mode, mode::CLIENT);
+    // On the wire the transmit field is the nonce, not the time; a server never interprets it.
+    let request = Packet::parse(&query.request())?;
+    assert_eq!(request.transmit, nonce);
+    assert_eq!(request.mode, mode::CLIENT);
 
-// A server whose clock is 2 seconds ahead of ours, taking 1 ms to turn the request around.
-let reply = Packet {
-    leap: leap::NONE,
-    version: VERSION,
-    mode: mode::SERVER,
-    stratum: 2,
-    origin: request.transmit,
-    receive: Timestamp::from_unix(1_800_000_002, 20_000_000).unwrap(),
-    transmit: Timestamp::from_unix(1_800_000_002, 21_000_000).unwrap(),
-    ..Packet::default()
-};
+    // A server whose clock is 2 seconds ahead of ours, taking 1 ms to turn the request around.
+    let reply = Packet {
+        leap: leap::NONE,
+        version: VERSION,
+        mode: mode::SERVER,
+        stratum: 2,
+        origin: request.transmit,
+        receive: Timestamp::from_unix(1_800_000_002, 20_000_000)?,
+        transmit: Timestamp::from_unix(1_800_000_002, 21_000_000)?,
+        ..Packet::default()
+    };
 
-let dest = Timestamp::from_unix(1_800_000_000, 41_000_000).unwrap();
-let sample = query.accept(&reply.to_bytes(), dest).unwrap();
+    let dest = Timestamp::from_unix(1_800_000_000, 41_000_000)?;
+    let sample = query.accept(&reply.to_bytes(), dest)?;
 
-assert_eq!(sample.offset.nanoseconds() / 1_000_000, 2_000);
-assert_eq!(sample.delay.nanoseconds() / 1_000_000, 40);
+    assert_eq!(sample.offset.nanoseconds() / 1_000_000, 2_000);
+    assert_eq!(sample.delay.nanoseconds() / 1_000_000, 40);
 
-// A reply whose origin does not match the nonce is rejected.
-let mut spoof = reply;
-spoof.origin = Timestamp::ZERO;
-assert!(query.accept(&spoof.to_bytes(), dest).is_err());
+    // A reply whose origin does not match the nonce is rejected.
+    let mut spoof = reply;
+    spoof.origin = Timestamp::ZERO;
+    assert!(query.accept(&spoof.to_bytes(), dest).is_err());
+    Ok(())
+}
 ```
 
 ## What is proven
