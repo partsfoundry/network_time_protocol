@@ -11,6 +11,33 @@
 //! 06:28:16 UTC ([`Timestamp::to_unix`]), and every timestamp decodes into one fixed 136-year
 //! window ([`Timestamp::since`]). See the README for the scope, and `docs/era-pivot.md` and
 //! `docs/what-is-proved.md` for the details.
+//!
+//! # Examples
+//!
+//! One exchange: build a query, check a reply and read the offset.
+//!
+//! ```
+//! use network_time_protocol::{Packet, Query, Timestamp, VERSION, leap, mode};
+//!
+//! # fn main() -> Result<(), Box<dyn core::error::Error>> {
+//! let sent = Timestamp::from_unix(1_800_000_000, 0)?;
+//! let query = Query::with_nonce(sent, Timestamp::from_bits(0x9e37_79b9_7f4a_7c15));
+//! let reply = Packet {
+//!     leap: leap::NONE,
+//!     version: VERSION,
+//!     mode: mode::SERVER,
+//!     stratum: 2,
+//!     origin: query.nonce(),
+//!     receive: Timestamp::from_unix(1_800_000_002, 20_000_000)?,
+//!     transmit: Timestamp::from_unix(1_800_000_002, 21_000_000)?,
+//!     ..Packet::default()
+//! };
+//! let dest = Timestamp::from_unix(1_800_000_000, 41_000_000)?;
+//! let sample = query.accept(&reply.to_bytes(), dest)?;
+//! assert_eq!(sample.offset.nanoseconds() / 1_000_000, 2_000);
+//! # Ok(())
+//! # }
+//! ```
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -183,6 +210,23 @@ impl Timestamp {
     /// Returns [`TimestampError::NanosecondsOutOfRange`] when `nanoseconds` is 1,000,000,000 or
     /// more, checked first, and [`TimestampError::SecondsOutOfRange`] when `seconds` is above
     /// [`MAXIMUM_UNIX_SECONDS`], checked after `nanoseconds`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use network_time_protocol::{Timestamp, TimestampError};
+    ///
+    /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+    /// let stamp = Timestamp::from_unix(1_800_000_000, 500_000_000)?;
+    /// assert_eq!(stamp.to_unix(), (1_800_000_000, 500_000_000));
+    ///
+    /// assert!(matches!(
+    ///     Timestamp::from_unix(1_800_000_000, 1_000_000_000),
+    ///     Err(TimestampError::NanosecondsOutOfRange { nanoseconds: 1_000_000_000, .. }),
+    /// ));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub const fn from_unix(seconds: u64, nanoseconds: u32) -> Result<Timestamp, TimestampError> {
         if nanoseconds as u64 >= NANOSECONDS_PER_SECOND {
             return Err(TimestampError::NanosecondsOutOfRange { nanoseconds });
@@ -446,6 +490,28 @@ impl Packet {
     /// **Decode 48 bytes.** The only way this fails is a wrong length; every 48-byte input is a
     /// packet, because on the wire every 48-byte input is one. Semantic checks live in
     /// [`Query::accept`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PacketError::Length`] when `wire.len()` is not [`PACKET_BYTES`] (48). Every
+    /// 48-byte input parses.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use network_time_protocol::{PACKET_BYTES, Packet, PacketError};
+    ///
+    /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+    /// let bytes = [0u8; PACKET_BYTES];
+    /// let packet = Packet::parse(&bytes)?;
+    /// assert_eq!(packet.to_bytes(), bytes);
+    /// assert!(matches!(
+    ///     Packet::parse(&bytes[..47]),
+    ///     Err(PacketError::Length { received_length_bytes: 47, .. }),
+    /// ));
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn parse(wire: &[u8]) -> Result<Packet, PacketError> {
         if wire.len() != PACKET_BYTES {
             return Err(PacketError::Length {
@@ -474,6 +540,20 @@ impl Packet {
     /// masked to their field width rather than rejected, because a `Packet` you built by hand with
     /// a nonsense field is a programming error, not a wire event, and the wire has no room to
     /// express it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use network_time_protocol::{PACKET_BYTES, Packet};
+    ///
+    /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+    /// let packet = Packet::default();
+    /// let wire = packet.to_bytes();
+    /// assert_eq!(wire.len(), PACKET_BYTES);
+    /// assert_eq!(Packet::parse(&wire)?, packet);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn to_bytes(&self) -> [u8; PACKET_BYTES] {
         let mut w = [0u8; PACKET_BYTES];
         w[0] = ((self.leap & 0b11) << 6) | ((self.version & 0b111) << 3) | (self.mode & 0b111);
@@ -537,15 +617,14 @@ const fn be64(w: &[u8], at: usize) -> u64 {
 /// # Examples
 ///
 /// The nonce check runs before anything in the packet beyond its two framing fields (version and
-/// mode) is believed, so an off-path flood of well-formed
-/// replies gets nowhere:
+/// mode) is believed, so an off-path flood of well-formed replies gets nowhere:
 ///
 /// ```
 /// use network_time_protocol::{Packet, PacketError, Query, Timestamp, VERSION, leap, mode};
 ///
-/// let sent = Timestamp::from_unix(1_800_000_000, 0).unwrap();
+/// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+/// let sent = Timestamp::from_unix(1_800_000_000, 0)?;
 /// let query = Query::with_nonce(sent, Timestamp::from_bits(0x9e37_79b9_7f4a_7c15));
-///
 /// // A perfect packet from a perfect server, claiming the year 2000. It is simply not ours.
 /// let spoof = Packet {
 ///     leap: leap::NONE,
@@ -553,17 +632,19 @@ const fn be64(w: &[u8], at: usize) -> u64 {
 ///     mode: mode::SERVER,
 ///     stratum: 1,
 ///     origin: Timestamp::from_bits(0), // the attacker had to guess, and 64 bits is a lot
-///     receive: Timestamp::from_unix(946_684_800, 0).unwrap(),
-///     transmit: Timestamp::from_unix(946_684_800, 1).unwrap(),
+///     receive: Timestamp::from_unix(946_684_800, 0)?,
+///     transmit: Timestamp::from_unix(946_684_800, 1)?,
 ///     ..Packet::default()
 /// };
-/// let dest = Timestamp::from_unix(1_800_000_000, 1_000_000).unwrap();
+/// let dest = Timestamp::from_unix(1_800_000_000, 1_000_000)?;
 /// assert_eq!(query.accept(&spoof.to_bytes(), dest), Err(PacketError::OriginMismatch));
 ///
 /// // An unsolicited broadcast does not even get that far: mode 5 is not a reply.
 /// let broadcast = Packet { mode: 5, ..spoof };
 /// let refused = query.accept(&broadcast.to_bytes(), dest);
 /// assert!(matches!(refused, Err(PacketError::Mode { mode: 5, .. })));
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum PacketError {
@@ -700,14 +781,14 @@ pub struct Sample {
 ///
 /// ```
 /// use network_time_protocol::{Packet, Query, Timestamp, VERSION, leap, mode};
-///
+/// # fn main() -> Result<(), Box<dyn core::error::Error>> {
 /// // T1: what our clock said when we sent. The nonce is separate, and is 64 random bits.
-/// let sent = Timestamp::from_unix(1_800_000_000, 0).unwrap();
+/// let sent = Timestamp::from_unix(1_800_000_000, 0)?;
 /// let nonce = Timestamp::from_bits(0x9e37_79b9_7f4a_7c15);
 /// let query = Query::with_nonce(sent, nonce);
 ///
 /// // On the wire the transmit field is the nonce, not the time; a server never interprets it.
-/// let request = Packet::parse(&query.request()).unwrap();
+/// let request = Packet::parse(&query.request())?;
 /// assert_eq!(request.transmit, nonce);
 /// assert_eq!(request.mode, mode::CLIENT);
 ///
@@ -718,16 +799,16 @@ pub struct Sample {
 ///     mode: mode::SERVER,
 ///     stratum: 2,
 ///     origin: request.transmit, // echoed, and this is the whole off-path defense
-///     receive: Timestamp::from_unix(1_800_000_002, 20_000_000).unwrap(), // T2
-///     transmit: Timestamp::from_unix(1_800_000_002, 21_000_000).unwrap(), // T3
+///     receive: Timestamp::from_unix(1_800_000_002, 20_000_000)?, // T2
+///     transmit: Timestamp::from_unix(1_800_000_002, 21_000_000)?, // T3
 ///     ..Packet::default()
 /// };
-///
-/// let dest = Timestamp::from_unix(1_800_000_000, 41_000_000).unwrap();
-/// let sample = query.accept(&reply.to_bytes(), dest).unwrap();
-///
+/// let dest = Timestamp::from_unix(1_800_000_000, 41_000_000)?;
+/// let sample = query.accept(&reply.to_bytes(), dest)?;
 /// assert_eq!(sample.offset.nanoseconds() / 1_000_000, 2_000);
 /// assert_eq!(sample.delay.nanoseconds() / 1_000_000, 40);
+/// # Ok(())
+/// # }
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Query {
@@ -775,6 +856,21 @@ impl Query {
     /// timestamp zero. Zero is the honest value for the rest: we are a client, we have no stratum,
     /// no reference and no idea what time it is, and saying so is both correct and the smallest
     /// fingerprint.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use network_time_protocol::{Packet, Query, Timestamp, mode};
+    ///
+    /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+    /// let sent = Timestamp::from_unix(1_800_000_000, 0)?;
+    /// let query = Query::with_nonce(sent, Timestamp::from_bits(0x9e37_79b9_7f4a_7c15));
+    /// let request = Packet::parse(&query.request())?;
+    /// assert_eq!(request.mode, mode::CLIENT);
+    /// assert_eq!(request.transmit, query.nonce());
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn request(&self) -> [u8; PACKET_BYTES] {
         Packet {
             leap: leap::NONE,
@@ -794,23 +890,44 @@ impl Query {
         .to_bytes()
     }
 
-    /// **Check a reply and compute the sample.** `destination` is T4: the local time the reply arrived,
-    /// read as close to the receive as the caller can manage.
-    ///
-    /// Refuses, in this order: a length other than 48; a version other than 4 or a mode other than
-    /// server; an origin that is not our nonce, checked before anything else is believed; a
-    /// kiss-o'-death, a stratum above [`MAXIMUM_STRATUM`] or an unsynchronized leap indicator; a
-    /// zero transmit timestamp; a root distance of [`MAXIMUM_ROOT_DISTANCE`] or more; a non-zero
-    /// reference timestamp later than the transmit timestamp; timestamps against causality (T2 ≤ T3,
-    /// T1 ≤ T4, a round trip no shorter than the turnaround). Each is its [`PacketError`] variant. None
-    /// authenticates: an on-path attacker sees the nonce. See the README for the scope of
-    /// unauthenticated NTP.
+    /// **Check a reply and compute the sample.** `destination` is T4: the local time the reply
+    /// arrived, read as close to the receive as the caller can manage.
     ///
     /// **A `Query` is for one request, and the replay test is the caller's.** `RFC 5905` drops a
     /// packet whose transmit timestamp equals the last one accepted; this crate keeps no state, so
     /// it cannot. A reply to an earlier `Query` fails the origin check because each carries its own
     /// nonce. A caller that keeps one nonce across requests must refuse a repeated transmit
-    /// timestamp itself.
+    /// timestamp itself. No check authenticates: an on-path attacker sees the nonce (README).
+    ///
+    /// # Errors
+    ///
+    /// The [`PacketError`] of the first failed check, in this order: `Length`, `Version`, `Mode`,
+    /// `OriginMismatch`, `KissOfDeath`, `Stratum`, `Unsynchronized`, `TransmitZero`,
+    /// `RootDistance` ([`MAXIMUM_ROOT_DISTANCE`] or more), `ReferenceAfterTransmit`,
+    /// `ServerOrderReversed` (T3 before T2), `ClientOrderReversed` (T4 before T1) and
+    /// `NegativeDelay` (round trip shorter than the server's turnaround). T1 is the send time, T2
+    /// and T3 are the server's receive and transmit times, and T4 is `destination`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use network_time_protocol::{Packet, Query, Timestamp, VERSION, leap, mode};
+    ///
+    /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
+    /// let sent = Timestamp::from_unix(1_800_000_000, 0)?;
+    /// let query = Query::with_nonce(sent, Timestamp::from_bits(0x9e37_79b9_7f4a_7c15));
+    /// let mut reply = Packet {
+    ///     leap: leap::NONE, version: VERSION, mode: mode::SERVER, stratum: 2,
+    ///     origin: query.nonce(), ..Packet::default()
+    /// };
+    /// reply.receive = Timestamp::from_unix(1_800_000_002, 20_000_000)?;
+    /// reply.transmit = Timestamp::from_unix(1_800_000_002, 21_000_000)?;
+    /// let dest = Timestamp::from_unix(1_800_000_000, 41_000_000)?;
+    /// let sample = query.accept(&reply.to_bytes(), dest)?;
+    /// assert_eq!(sample.offset.nanoseconds() / 1_000_000, 2_000);
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn accept(&self, wire: &[u8], destination: Timestamp) -> Result<Sample, PacketError> {
         let p = Packet::parse(wire)?;
 
