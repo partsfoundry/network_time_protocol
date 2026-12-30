@@ -14,7 +14,7 @@
 //!
 //! # Examples
 //!
-//! One exchange: build a query, check a reply and read the offset.
+//! One exchange. The nonce is fixed only here: draw 64 fresh random bits for every query.
 //!
 //! ```
 //! use network_time_protocol::{Packet, Query, Timestamp, VERSION, leap, mode};
@@ -859,6 +859,8 @@ impl Query {
     ///
     /// # Examples
     ///
+    /// The nonce is fixed only here: draw 64 fresh random bits for every query.
+    ///
     /// ```
     /// use network_time_protocol::{Packet, Query, Timestamp, mode};
     ///
@@ -909,6 +911,8 @@ impl Query {
     /// and T3 are the server's receive and transmit times, and T4 is `destination`.
     ///
     /// # Examples
+    ///
+    /// The nonce is fixed only here: draw 64 fresh random bits for every query.
     ///
     /// ```
     /// use network_time_protocol::{Packet, Query, Timestamp, VERSION, leap, mode};
